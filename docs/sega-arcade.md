@@ -67,29 +67,29 @@ so MAME is the fallback.
 
 ## Sega Model 3 — Supermodel
 
-Installed from the AUR as `supermodel` (a maintained release snapshot;
-`supermodel-git` is orphaned, and `supermodel-bin` is an **unrelated AI
-tool** — don't "upgrade" to it). The package ships two binaries:
+Installed by the **`install_supermodel`** role from
+[trzy/Supermodel](https://github.com/trzy/Supermodel)'s pinned Linux release
+tarball — a self-contained tree at `{{ dg_box_home }}/tools/supermodel/`
+(binary + `Config/Games.xml`, `Music.xml`, `Assets/`, `NVRAM/`, `Saves/`).
+The AUR `supermodel` snapshot package is **removed**: it lagged upstream
+(`0.4_20261108_git_239a77b` vs `0.4-20261116-git-0b82a98`) and its
+`/usr/bin/supermodel` wrapper drops its arguments, so a frontend could never
+pass a ROM. Do not add `supermodel-git` (orphaned) or `supermodel-bin` (an
+unrelated AI tool). Full write-up: [supermodel.md](supermodel.md).
 
-- `/usr/bin/supermodel-binary` — the real emulator.
-- `/usr/bin/supermodel` — a packaging wrapper that is **unusable from a
-  frontend**: it drops its arguments (no ROM ever reaches the binary),
-  requires a ROMs dir behind a zenity error, and seeds
-  `~/.config/supermodel`, a path this build never reads.
+The release tree resolves its data relative to the working directory, so
+`supermodel-launch` (`{{ dg_box_home }}/bin/`, deployed by the role) `cd`s
+into the tree and passes the ROM through. ROM sets stay on the NAS:
+`Config/Supermodel.ini` sets `ROMDirectory={{ dg_supermodel_roms_dir }}` and
+`ROMs/` is a symlink to the same folder. The ES-DE `model3` entry launches the
+wrapper.
 
-The 0.3a binary resolves everything under **`~/.supermodel/`**
-(`Config/Games.xml`, `Config/Supermodel.ini`, `NVRAM/`, `Saves/`).
-Our `supermodel-launch` wrapper (deployed by `seed_configs` to
-`{{ dg_box_home }}/bin/`) seeds that layout from `/usr/share/supermodel`
-on first run, forces SDL onto XWayland (`WAYLAND_DISPLAY=''` — the
-native Wayland GL context fails with "OpenGL initialization failed"),
-and passes the ROM through. The ES-DE `model3` entry launches it.
-
-Managed render settings (`dg_supermodel_settings` →
-`~/.supermodel/Config/Supermodel.ini`, merged into the pre-staged file):
-4K exclusive fullscreen (`FullScreen=1`), true widescreen FOV + wide
-backgrounds (Model 3 has a real widescreen mode, unlike Model 2), New3D
-engine, quad rendering, force feedback.
+Managed INI keys (`dg_supermodel_settings` in `group_vars/all/supermodel.yml`):
+`ROMDirectory`, `FullScreen`, `XResolution/YResolution` (3840×2160), `Throttle`
+and the pad mappings. Render flags are on the wrapper's command line:
+`-wide-screen -wide-bg -new3d -vsync -ss=2 -upscalemode=3` — true 16:9 FOV
+with wide backgrounds (Model 3 has a real widescreen mode, unlike Model 2),
+the accurate 3D engine, 2×2 supersampling and the sharpest 2D-layer filter.
 
 **Renders directly on the RTX 5090 via XWayland — NOT gamescope**
 (changed 2026-07-29; see below). Supermodel only applies its 4K
@@ -120,20 +120,28 @@ vars keep any Vulkan off the iGPU. Supermodel is native (no wine), so the
 wrapper's EXIT trap tears down evsieve cleanly.
 
 **Always opens on the main horizontal monitor (DP-1), never the portrait
-DP-2.** SDL exclusive fullscreen targets the *focused* output; if focus
-is on the portrait DP-2 (`2160x3840`) the `3840x2160` mode-set fails with
-the same "no matching video modes" error. Before launching, the wrapper
-focuses `${DG_MAIN_OUTPUT:-DP-1}` via Hyprland IPC — the compositor
+DP-2.** SDL exclusive fullscreen needs a matching mode on the window's output.
+Since 2026-11-18 Xwayland's screen is the *union* of both outputs
+(6000×3840), so an SDL-centred window straddles them and the mode-set still
+fails with "no matching video modes" even with DP-1 focused. The wrapper
+therefore reads DP-1's offset from `xrandr` and passes
+`-window-pos=<x>,<y>`, pinning the video mode to that output, and before that
+focuses `${DG_MAIN_OUTPUT:-DP-1}` and re-asserts
+`xwayland:force_zero_scaling=true` through Hyprland's Lua IPC — the compositor
 socket is shared into the box, but `hyprctl` isn't installed there and
 `distrobox-host-exec hyprctl` fails (exit 127), so it talks to
-`$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock`
-directly with `python3` (`dispatch focusmonitor`). Best-effort — a no-op
-off Hyprland.
+`$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock` with
+`python3` (`eval hl.dispatch(hl.dsp.focus({ monitor = … }))` and
+`eval hl.config({ xwayland = { force_zero_scaling = true } })`; the legacy
+`[[BATCH]]dispatch focusmonitor` string is rejected by Hyprland ≥ 0.56).
+Best-effort — a no-op off Hyprland.
 
-Verified 2026-07-29: Scud Race boots and renders fullscreen at 4K on
-DP-1 (GL 4.5 core profile, `NVIDIA 610.57.04`) via the ES-DE command
-path, including the worst case of launching while the portrait DP-2 held
-focus (the wrapper self-corrects to DP-1).
+Verified 2026-07-29 (0.3a/AUR): Scud Race boots and renders fullscreen at 4K
+on DP-1 (GL 4.5 core profile, `NVIDIA 610.57.04`) via the ES-DE command path.
+Verified 2026-11-18 (pinned `0.4-20261116-git-0b82a98`): `daytona2.zip` opens
+from the NAS, `ROMDirectory`, `Supersampling=2`, `UpscaleMode=3` and the
+managed inputs are parsed, the renderer is the RTX 5090, and the fullscreen
+3840×2160 window lands on DP-1 with no mode error.
 
 Controls: Supermodel's `JOY1_BUTTONn` is 1-based over the SDL joystick
 button list, and on xpad-ordered pads (8BitDo dongle, Xbox) the
@@ -142,8 +150,8 @@ d-pad, gears 3/4 colliding with Back/Start. The managed
 `dg_supermodel_settings` fix this: Start=Start, Coin=Back,
 accel/brake=RT/LT, sequential shift on RB/LB (the 4-way shifter is
 keyboard-only to avoid the collision). Verify with
-`WAYLAND_DISPLAY= supermodel-binary -print-inputs`. Per-game overrides
-go in sections named after the ROM set (e.g. `[ daytona2 ]`).
+`WAYLAND_DISPLAY= $DG_SUPERMODEL_ROOT/supermodel -print-inputs` (or the same
+flag on `tools/supermodel/supermodel`). Per-game overrides go in sections named after the ROM set (e.g. `[ daytona2 ]`).
 
 **Exit chord**: `Select+Start` quits — the `supermodel-launch` wrapper
 runs an evsieve bridge (no grab) that injects Escape (Supermodel's
@@ -286,52 +294,53 @@ hanging the launcher's `wait`. The gamescope child therefore runs
 `wine …; wineserver -k`, so winedevice is torn down the instant the
 emulator quits and gamescope exits on its own.
 
-## Sega Rally Championship — Wanszai HD wrapper (Wine)
+## Sega Rally Championship 1995 — Wanszai decomp port (Wine)
 
-A separate, higher-quality option for **one** Model 2 game: the
-[Wanszai *Sega Rally Championship* PC wrapper](https://github.com/wanszai/Sega-Rally-Championship-PC-Xbox360-Series-X-)
-— a MAME-core-based HD remaster with UHD scaling, 16:9/4:3 toggle, CRT
-filters, force feedback and online play. Run under Wine by the opt-in
-**`install_sega_rally`** role
-(`ansible-playbook install-sega-rally.yml`, or
-`site.yml --tags sega_rally`). Same shape as the Model 1 Virtua Racing
-wrapper (`install_model1`).
+A higher-quality option for **one** Model 2 game: wanszai's
+[*Sega Rally Championship (1995)*](https://github.com/wanszai/Sega-Rally-Championship-1995)
+— a **native decompilation port** of the Model 2 original (not emulation),
+with render up to 8K, multiple aspect ratios, replays, Time Attack with
+ghost racers, 2-player split screen, LAN and online, and custom MP3
+soundtracks. This **replaces** the earlier Wanszai Model 2 "HD" MAME-core
+wrapper (same author/game). The PC build is a Windows binary
+(`srally_pc.exe` + bundled `SDL2.dll`), run under Wine by the opt-in
+**`install_sega_rally`** role (`ansible-playbook install-sega-rally.yml`,
+or `site.yml --tags sega_rally`).
 
 What the role does (knobs in `group_vars/all/sega_rally.yml`):
 
-- Downloads the **pinned** PC release
-  (`PC-SegaRally1.0.0a.zip`, sha256-checked) to the box, extracts it to
-  an immutable `releases/` dir, then `rsync`s the app into a work dir
-  **excluding `nvram/`, `soundtrack/` and settings** so a future release
-  bump never wipes saves/config (per-version `.dg-release-*` marker).
-- **Symlinks** the owned ROM into the wrapper's `roms/` as `srallyc.zip`
-  — never copied; the wrapper ships no ROM. **Critical ROM gotcha:** the
-  wrapper's core is MAME **0.150**, so it needs the **MAME** `srallyc`
-  set (`dg_sega_rally_rom_source`, from the arcade MAME collection),
-  **not** the `srallyc.zip` in `roms_rare/model2` — that one is the
-  *Model 2 Emulator's* decrypted/merged format and the wrapper rejects
-  it with "ROM FAILED VERIFICATION / wrong or incomplete romset for MAME
-  0.150". Box MAME (0.288) flags the correct MAME set as missing the
-  `segabill` BIOS, but that BIOS split was added *after* 0.150, so the
-  game-ROM set is right for the wrapper — identical to how the Model 1
-  Virtua Racing `vr.zip` verifies as missing only the post-0.150
-  `m1comm` BIOS yet plays fine.
+- Downloads the **pinned** PC release (`SegaRally-PC-0.0.6.zip`,
+  sha256-checked, staged in `ROMS_FINAL/PC/releases/`) to the box, extracts it to an immutable `releases/`
+  dir, then `rsync`s the app into a work dir **excluding `soundtrack/`,
+  `saves/`, `ghosts/`, `nvram/` and `*.ini/*.cfg/*.sav/*.dat`** so a
+  future release bump never wipes saves/config (per-version
+  `.dg-release-*` marker).
+- **Symlinks** the owned ROM beside `srally_pc.exe` as `srallyc.zip` —
+  never copied; the port ships no ROM. **Critical ROM gotcha:** the port
+  verifies one specific split set,
+  **`srallyc.zip` md5 `453f85c575236f1e28b96fe217387e10` (17,280,900 bytes)**.
+  This is a **different revision** from the set the old MAME-core wrapper
+  used (md5 `386faa66…`) and from the Model 2 Emulator `srallyc` in
+  `roms_rare/model2` (md5 `41bf0e8d…`, the decrypted/merged format). The
+  role pins and asserts the md5 and links the set **only when it matches**;
+  if the matching file is missing it warns and installs anyway (the game
+  will not boot a race until you place that exact set at
+  `dg_sega_rally_rom_source`, or point that var at it).
 - Dedicated Wine prefix with `vcrun2022` and the pc-racing WineBus pad
   policy (`DisableHidraw`/`DisableInput`/`Enable SDL`/`Map Controllers`)
-  so the 8BitDo/Xbox pad presents as one clean XInput device.
+  so the 8BitDo/Xbox pad presents as one clean XInput device. SDL2-based,
+  so the pad is native.
 - Deploys `sega-rally-launch` (SDL pad env + `Select+Start → Alt+F4`
-  exit chord via a no-grab evsieve bridge, `wineserver -k` on exit —
-  identical to `model1-launch`) plus a **"Sega Rally Championship HD"**
-  desktop entry.
+  exit chord via a no-grab evsieve bridge, `wineserver -k` on exit) plus
+  the **"Sega Rally Championship 1995"** desktop entry.
 
-Launch it two ways: the desktop entry, or in **ES-DE → Sega Model 2**,
-pick `srallyc` and choose the **"Sega Rally HD (Wanszai)"** alternate
-emulator (the default is still the Model 2 Emulator). That command is
-only valid for `srallyc` — it ignores `%ROM%` and always runs its own
-build. Controls are configured inside the game (it has its own
-controller/wheel/deadzone menu). `sega-rally-launch status` prints
-install/ROM/pad state. Verified 2026-07-25: boots and renders under
-Wine (title screen, windowed by default — F11 toggles fullscreen).
+Launch via the desktop entry. Resolution (up to 8K), aspect ratio, custom
+soundtrack (`OPTIONS → SOUND → SOUNDTRACK → CUSTOM`, MP3s in a `soundtrack`
+folder beside the exe) and controls are set inside the game.
+`sega-rally-launch status` prints install/ROM/pad state. **Not yet verified
+on the box** (needs the matching `srallyc.zip`): confirm boot, 4K/aspect,
+pad, and where saves/ghosts/settings land (for a `dg_save_sets` entry) on
+first launch.
 
 ## ES-DE gamelists: hiding MAME clone sets
 

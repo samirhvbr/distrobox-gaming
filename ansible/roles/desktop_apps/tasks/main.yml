@@ -14,6 +14,10 @@
     - gaming-shadps4-gui.desktop
     - gaming-flycast.desktop
     - gaming-eden-cheats-manager.desktop
+    # Opt-in game whose only entry point is this catalog: the sotn_recomp role
+    # installs the launcher and asks desktop_apps to refresh, so the entry has
+    # to be rendered here or the port has no Walker icon at all.
+    - gaming-sotn-recomp.desktop
 
 - name: Render generic emulator launcher desktop entries
   ansible.builtin.template:
@@ -85,12 +89,6 @@
     dest: "{{ dg_desktop_render_dir }}/gaming-2ship2harkinian.desktop"
     mode: "0644"
 
-- name: Render Starship desktop entry
-  ansible.builtin.template:
-    src: gaming-starship.desktop.j2
-    dest: "{{ dg_desktop_render_dir }}/gaming-starship.desktop"
-    mode: "0644"
-
 - name: Render Dusk desktop entry
   ansible.builtin.template:
     src: gaming-dusk.desktop.j2
@@ -139,6 +137,7 @@
     state: absent
   loop:
     - gaming-sm64plus.desktop
+    - gaming-xemu.desktop
     - Steam-Clean.desktop
 
 - name: Remove obsolete host desktop entries
@@ -147,6 +146,7 @@
     state: absent
   loop:
     - gaming-sm64plus.desktop
+    - gaming-xemu.desktop
     - Steam-Clean.desktop
 
 - name: Check if desktop-file-validate is available

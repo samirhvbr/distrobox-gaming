@@ -12,7 +12,7 @@ booting** — DXVK renders D3D11 on the RTX 5090 at 4K, ROM set accepted.
   Up to 4K, wheels + FFB, free online multiplayer, cross-play with the Xbox
   builds. Ships **no ROMs**.
 - The GitHub repo is info-only in the browser; the actual build is the
-  `RidgeRacerCollectionPC_1.1.0.zip` **release asset** (there are X360 / XSX
+  `RidgeRacerCollectionPC_1.1.1.zip` **release asset** (there are X360 / XSX
   variants too). We saw an empty release once — that was a GitHub 503, not a
   missing build.
 
@@ -20,7 +20,7 @@ booting** — DXVK renders D3D11 on the RTX 5090 at 4K, ROM set accepted.
 
 RRC's own help text wants these exact zips in its `roms/` folder next to the exe.
 They're consolidated in the Wanszai source archive
-(`dg_ridge_racer_rom_source_dir` = `ROMS_FINAL/PC/wanszai/ridge-racer/roms/`) and
+(`dg_ridge_racer_rom_source_dir` = `ROMS_FINAL/PC/ports/wanszai/ridge-racer/roms/`) and
 the role symlinks them into the work dir:
 
 | File | Notes |

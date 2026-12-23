@@ -1,0 +1,81 @@
+---
+# Project Grand Tourer Advanced — Gran Turismo 6 (PS3, BCES01893 1.22) static
+# recompilation (PrimeTimerer/Project-Grand-Tourer-Advanced).
+# Windows x64 D3D12 build run from the host through GE-Proton (VKD3D-Proton).
+# See docs/gt6-recomp.md.
+
+dg_gt6_recomp_repo: PrimeTimerer/Project-Grand-Tourer-Advanced
+dg_gt6_recomp_version: v20261218-1537
+dg_gt6_recomp_asset_name: GT6_PC_20261218-1537.zip
+dg_gt6_recomp_asset_url: >-
+  https://github.com/{{ dg_gt6_recomp_repo }}/releases/download/{{ dg_gt6_recomp_version }}/{{ dg_gt6_recomp_asset_name }}
+dg_gt6_recomp_asset_sha256: 59897863acf1b4f5dd0f1546c3b93cc8297770bc7c8639d6ed001cc70ee8367a
+dg_gt6_recomp_archive: "{{ dg_roms_final_root }}/PC/releases/{{ dg_gt6_recomp_asset_name }}"
+
+# GT6Recomp.exe compiles its D3D12 shaders from HLSL at runtime. GE-Proton's
+# builtin d3dcompiler_47 forwards to vkd3d-shader's HLSL compiler, which does
+# not implement RWTexture2D<T>.GetDimensions() (used by the depth_snapshot
+# compute shader), so that shader is rejected, the live-draw/legacy D3D12
+# backends fail to initialise, and the port falls back to the "null" render
+# backend -> an empty window. Microsoft's native d3dcompiler_47 (the fxc2 build,
+# same DLL install_pgr1_recomp uses) compiles the HLSL correctly. The launcher
+# loads it from the release dir via WINEDLLOVERRIDES. 64-bit only (the exe is
+# x86-64). See docs/gt6-recomp.md.
+dg_gt6_recomp_d3dcompiler_url: https://raw.githubusercontent.com/mozilla/fxc2/807d26f4e4e9e9d0d0d6c1e05493b28eafb20e91/dll/d3dcompiler_47.dll
+dg_gt6_recomp_d3dcompiler_sha256: 4432bbd1a390874f3f0a503d45cc48d346abc3a8c0213c289f4b615bf0ee84f3
+dg_gt6_recomp_d3dcompiler_staged: "{{ dg_roms_final_root }}/PC/releases/GT6-d3dcompiler_47-x64.dll"
+
+# Owned European disc (BCES01893, read-only) and official update PKGs (01.01-01.22).
+# 01.02-01.22 already live in dg_ps3_dlc_source/BCES01893; 01.01 is staged in
+# PC/releases/gt6-updates/ from Sony's official update server.
+dg_gt6_recomp_disc_dir: "{{ dg_roms_final_root }}/ps3/Gran.Turismo.6.PS3-DUPLEX"
+dg_gt6_recomp_gt_vol: "{{ dg_gt6_recomp_disc_dir }}/PS3_GAME/USRDIR/GT.VOL"
+dg_gt6_recomp_gt_vol_size: 15407310848
+dg_gt6_recomp_gt_vol_head_sha256: ac9cb7d2ab0df1036839022b191e45acc1429375067821850052a70cf249f8cb
+
+dg_gt6_recomp_updates_dir: "{{ dg_ps3_dlc_source }}/BCES01893"
+dg_gt6_recomp_update_0101_name: EP9001-BCES01893_00-0000000000000000-A0101-V0100-PE.pkg
+dg_gt6_recomp_update_0101_url: >-
+  http://b0.ww.np.dl.playstation.net/tppkg/np/BCES01893/BCES01893_T27/7e3350cee3aeb220/{{ dg_gt6_recomp_update_0101_name }}
+dg_gt6_recomp_update_0101_dir: "{{ dg_roms_final_root }}/PC/releases/gt6-updates"
+dg_gt6_recomp_update_0101_dest: "{{ dg_gt6_recomp_update_0101_dir }}/{{ dg_gt6_recomp_update_0101_name }}"
+
+# Canonical SHA-256 hashes from upstream SetupFacts (BCES01893 1.22 + FW 4.93).
+dg_gt6_recomp_elf_sha256: d65b7e9c68b6eda6cb838d9d36de268d8ce248bdd4bc41e4c9f58b01b5ee19fd
+dg_gt6_recomp_libsre_prx_sha256: 9e7ee6edc99b1d372686cf927b883b18f19ed4d32d1faf35e214cca4ae0737b6
+dg_gt6_recomp_libsre_image_sha256: 088bd13689c4980d063c7188631a5904be4bfa510620ef539ffb987985e660ba
+
+# Local install layout inside the gaming box home. game/, scratch/, logs/, and
+# GT6Menu.settings.json live at the top level so release upgrades preserve them.
+dg_gt6_recomp_root: "{{ dg_box_home }}/tools/gt6-recomp"
+dg_gt6_recomp_release_dir: "{{ dg_gt6_recomp_root }}/releases/{{ dg_gt6_recomp_version }}"
+dg_gt6_recomp_current: "{{ dg_gt6_recomp_root }}/current"
+dg_gt6_recomp_game_dir: "{{ dg_gt6_recomp_root }}/game"
+dg_gt6_recomp_title_dir: "{{ dg_gt6_recomp_game_dir }}/dev_hdd0/game/BCES01893"
+dg_gt6_recomp_save_dir: "{{ dg_gt6_recomp_game_dir }}/dev_hdd0/home/00000001/savedata"
+dg_gt6_recomp_scratch_dir: "{{ dg_gt6_recomp_root }}/scratch"
+dg_gt6_recomp_logs_dir: "{{ dg_gt6_recomp_root }}/logs"
+dg_gt6_recomp_settings: "{{ dg_gt6_recomp_root }}/GT6Menu.settings.json"
+dg_gt6_recomp_compatdata: "{{ dg_box_home }}/compatdata/gt6-recomp"
+dg_gt6_recomp_proton: "{{ ansible_facts.env.HOME }}/.steam/steam/compatibilitytools.d/GE-Proton11-1/proton"
+dg_gt6_recomp_steam_root: "{{ ansible_facts.env.HOME }}/.steam/steam"
+dg_gt6_recomp_launcher: "{{ dg_box_home }}/bin/gt6-recomp"
+dg_gt6_recomp_rpcs3_appimage: "{{ dg_box_home }}/tools/rpcs3/rpcs3.AppImage"
+
+# Borderless 4K fullscreen baseline on DP-1:
+# - Focuses DP-1 in Hyprland before GE-Proton starts.
+# - Sets GT6_MONITOR=2 (1-based XWayland display index: 1 = portrait DP-2 at
+#   +0+0, 2 = landscape 4K 240 Hz DP-1 at +2160+0; 0 = primary) so CreateWindow
+#   and full_enter() land on DP-1 instead of Wine's +0+0 primary display.
+# - Sets GT6_FULLSCREEN=1 (upstream GT6 Launcher's "Start in full screen"
+#   switch) so the window opens borderless fullscreen and ld_backbuffer_follow
+#   sizes the D3D12 swapchain to 3840x2160 (matching ScreenRealRes: 3) instead
+#   of downscaling into a 1920x1080 window. Alt+Enter toggles live in-game.
+dg_gt6_recomp_main_output: DP-1
+dg_gt6_recomp_fullscreen: true
+dg_gt6_recomp_monitor: 2
+
+# Built-in F2 trainer Credits Lock (on by default, matching docs/gt-money-cheats.md):
+# locks credits at GT6 1.22's 50,000,000 Cr ceiling so car/part purchases never drain.
+dg_gt6_recomp_money_cheat: true
+dg_gt6_recomp_credits_lock_value: 50000000

@@ -1,0 +1,499 @@
+---
+# Gran Turismo 5 static recompilation (MormonFTP-hub/gt5-recomp).
+# Builds the native Linux x86-64 AVX2 + Vulkan + SDL2 binary inside the gaming
+# box against the user's owned PS3 disc (and optional 2.11 + Master Mod hdd0
+# install), deploys the 4K settings and 10x-prize / 90%-off economy mod, and
+# tops up any existing GT5.0 save to 99,999,999 Cr (Master Mod) or 20,000,000 Cr.
+
+- name: Require the user-owned Gran Turismo 5 PS3 disc dump
+  ansible.builtin.stat:
+    path: "{{ dg_gt5_recomp_disc_dir }}/USRDIR/GT.VOL"
+  register: _gt5r_disc_vol
+
+- name: Require PARAM.SFO in the Gran Turismo 5 PS3 disc dump
+  ansible.builtin.stat:
+    path: "{{ dg_gt5_recomp_disc_dir }}/PARAM.SFO"
+  register: _gt5r_disc_sfo
+
+- name: Assert Gran Turismo 5 PS3 disc dump is present
+  ansible.builtin.assert:
+    that:
+      - _gt5r_disc_vol.stat.isreg | default(false)
+      - _gt5r_disc_sfo.stat.isreg | default(false)
+    fail_msg: >-
+      GT5 Recomp needs the retail PS3_GAME dump (PARAM.SFO and USRDIR/GT.VOL)
+      at {{ dg_gt5_recomp_disc_dir }}.
+
+- name: Ensure PC/releases and GT5 Recomp directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ dg_gt5_recomp_archive | dirname }}"
+    - "{{ dg_gt5_recomp_root }}"
+    - "{{ dg_box_home }}/bin"
+
+- name: Fetch pinned gt5-recomp source tarball into PC/releases
+  ansible.builtin.get_url:
+    url: "{{ dg_gt5_recomp_archive_url }}"
+    dest: "{{ dg_gt5_recomp_archive }}"
+    checksum: "sha256:{{ dg_gt5_recomp_archive_sha256 }}"
+    mode: "0644"
+
+- name: Ensure native Linux build dependencies exist in the gaming box
+  ansible.builtin.shell:
+    chdir: "{{ dg_box_home }}"
+    cmd: |
+      distrobox-enter -T -n {{ dg_box_name }} -- bash -ec '
+        pkgs=(git python clang lld cmake ninja pkgconf sdl2 vulkan-headers vulkan-icd-loader glslang ffmpeg)
+        if ! pacman -Q "${pkgs[@]}" >/dev/null 2>&1; then
+          sudo pacman -S --needed --noconfirm "${pkgs[@]}"
+          echo CHANGED
+        fi
+      '
+  register: _gt5r_pkgs
+  changed_when: "'CHANGED' in _gt5r_pkgs.stdout"
+
+- name: Extract gt5-recomp source tree
+  ansible.builtin.unarchive:
+    src: "{{ dg_gt5_recomp_archive }}"
+    dest: "{{ dg_gt5_recomp_root }}"
+    remote_src: true
+    creates: "{{ dg_gt5_recomp_src_dir }}/setup.sh"
+
+- name: Ensure .gt5 state directory exists
+  ansible.builtin.file:
+    path: "{{ dg_gt5_recomp_src_dir }}/.gt5"
+    state: directory
+    mode: "0755"
+
+- name: Record pinned gt5-recomp release tag in .gt5/version.txt
+  ansible.builtin.copy:
+    content: "v{{ dg_gt5_recomp_version }}\n"
+    dest: "{{ dg_gt5_recomp_src_dir }}/.gt5/version.txt"
+    mode: "0644"
+
+- name: Migrate user saves, hdd0, input, and shader cache from previous gt5-recomp release
+  ansible.builtin.shell: |
+    set -eu
+    cur="{{ dg_gt5_recomp_current }}"
+    dst="{{ dg_gt5_recomp_src_dir }}/GT5"
+    if [ -L "$cur" ]; then
+      old_src="$(readlink -f "$cur" 2>/dev/null || true)"
+      new_src="$(readlink -f "{{ dg_gt5_recomp_src_dir }}" 2>/dev/null || true)"
+      if [ -n "$old_src" ] && [ "$old_src" != "$new_src" ] && [ -d "$old_src/GT5" ]; then
+        mkdir -p "$dst"
+        for sub in hdd0 gamedata save_backups shadercache input settings.bat; do
+          if [ -e "$old_src/GT5/$sub" ] && [ ! -e "$dst/$sub" ]; then
+            cp -a --reflink=auto "$old_src/GT5/$sub" "$dst/$sub"
+            echo "MIGRATED:$sub"
+          fi
+        done
+      fi
+    fi
+  register: _gt5r_migrate
+  changed_when: "'MIGRATED:' in _gt5r_migrate.stdout"
+
+- name: Point current symlink at the active gt5-recomp version
+  ansible.builtin.file:
+    src: "{{ dg_gt5_recomp_src_dir }}"
+    dest: "{{ dg_gt5_recomp_current }}"
+    state: link
+    force: true
+
+- name: Ensure GT5 runtime subdirectories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ dg_gt5_recomp_gt5_dir }}/vfs"
+    - "{{ dg_gt5_recomp_gt5_dir }}/hdd0/game"
+    - "{{ dg_gt5_recomp_gt5_dir }}/hdd1"
+    - "{{ dg_gt5_recomp_gt5_dir }}/input"
+    - "{{ dg_gt5_recomp_gt5_dir }}/logs"
+    - "{{ dg_gt5_recomp_gt5_dir }}/shadercache"
+    - "{{ dg_gt5_recomp_gt5_dir }}/gamedata/dev_hdd0/home/00000001/savedata"
+
+- name: Link read-only PS3_GAME disc directory into GT5/vfs/PS3_GAME
+  ansible.builtin.file:
+    src: "{{ dg_gt5_recomp_disc_dir }}"
+    dest: "{{ dg_gt5_recomp_gt5_dir }}/vfs/PS3_GAME"
+    state: link
+    force: true
+
+- name: Check for optional RPCS3 2.11 + Master Mod hdd0 install to seed
+  ansible.builtin.stat:
+    path: "{{ dg_gt5_recomp_hdd0_seed }}/USRDIR/EBOOT.BIN"
+  register: _gt5r_hdd0_seed
+
+- name: Check whether GT5 Recomp already has its isolated hdd0 game copy
+  ansible.builtin.stat:
+    path: "{{ dg_gt5_recomp_gt5_dir }}/hdd0/game/{{ dg_gt5_recomp_title_id }}/USRDIR/EBOOT.BIN"
+  register: _gt5r_hdd0_dest
+
+- name: Seed isolated GT5 hdd0 update + Master Mod copy via Btrfs reflink
+  ansible.builtin.command:
+    argv:
+      - cp
+      - -a
+      - --reflink=auto
+      - "{{ dg_gt5_recomp_hdd0_seed }}"
+      - "{{ dg_gt5_recomp_gt5_dir }}/hdd0/game/{{ dg_gt5_recomp_title_id }}"
+  when:
+    - _gt5r_hdd0_seed.stat.isreg | default(false)
+    - not (_gt5r_hdd0_dest.stat.isreg | default(false))
+
+- name: Stage update/Master Mod EBOOT.BIN into GT5/input when EBOOT.elf is absent
+  ansible.builtin.copy:
+    src: "{{ dg_gt5_recomp_gt5_dir }}/hdd0/game/{{ dg_gt5_recomp_title_id }}/USRDIR/EBOOT.BIN"
+    dest: "{{ dg_gt5_recomp_gt5_dir }}/input/EBOOT.BIN"
+    remote_src: true
+    mode: "0644"
+    force: false
+  when: (_gt5r_hdd0_seed.stat.isreg | default(false)) or (_gt5r_hdd0_dest.stat.isreg | default(false))
+
+- name: Seed matching GT5 savedata from RPCS3 once so profile and USRDIR/db garage match
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -c
+      - |
+        import os, shutil, sys
+        src_root, dst_root, tid = sys.argv[1:4]
+        changed = False
+        for suffix in ("-GAME", "-BKUP"):
+            s = os.path.join(src_root, tid + suffix)
+            d = os.path.join(dst_root, tid + suffix)
+            if os.path.isdir(s) and not os.path.exists(d):
+                shutil.copytree(s, d)
+                changed = True
+        if changed:
+            print("CHANGED")
+      - "{{ dg_gt5_recomp_savedata_seed_root }}"
+      - "{{ dg_gt5_recomp_gt5_dir }}/gamedata/dev_hdd0/home/00000001/savedata"
+      - "{{ dg_gt5_recomp_title_id }}"
+  register: _gt5r_seed_save
+  changed_when: "'CHANGED' in _gt5r_seed_save.stdout"
+
+- name: Build native Linux GT5 Recomp executable when missing or out of date
+  ansible.builtin.shell:
+    chdir: "{{ dg_box_home }}"
+    cmd: |
+      distrobox-enter -T -n {{ dg_box_name }} -- bash -ec '
+        cd "{{ dg_gt5_recomp_src_dir }}"
+        cur_base="$(git -C ps3recomp rev-parse HEAD 2>/dev/null || true)"
+        if [ -x "{{ dg_gt5_recomp_binary }}" ] && \
+           [ -f "GT5/generated/ppu_recomp.h" ] && \
+           [ "$cur_base" = "{{ dg_gt5_recomp_ps3recomp_commit }}" ]; then
+          exit 0
+        fi
+        bash setup.sh
+        echo CHANGED
+      '
+  register: _gt5r_build
+  changed_when: "'CHANGED' in _gt5r_build.stdout"
+
+- name: Patch rsx_vulkan_backend.c for native 4K Wayland HiDPI swapchain sizing
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -c
+      - |
+        import sys
+        p = sys.argv[1]
+        txt = open(p, encoding="utf-8").read()
+        if "vk_extent_stale" in txt and "SDL_WINDOW_ALLOW_HIGHDPI" in txt:
+            sys.exit(0)
+
+        t1 = r"""    int win_w = (int)base_w, win_h = (int)base_h;
+        #ifdef _WIN32
+            /* Windows: the window opens at the launcher's window size (PS3_WINDOW_SIZE, as the DirectX 12
+             * window does) and can be resized, maximised or made borderless. SDL holds a window that isn't
+             * resizable at its first size, so it stayed 1280x720 whatever was asked. Each present stretches
+             * the frame to the window (vk_present_window). */
+            {
+                u32 cw = base_w, ch = base_h;
+                ps3_display_window_size(base_w, base_h, &cw, &ch);
+                win_w = (int)cw; win_h = (int)ch;
+            }
+            flags |= SDL_WINDOW_RESIZABLE;
+        #else
+            /* [deck] Elsewhere (Linux): PS3_WINDOW_SIZE=<w>x<h> (GT5/settings.sh, or play.sh's Steam Deck preset: 1280x800)
+             * opens the window at that size; each present fits the frame into it, as full screen already does. Unset: the
+             * frame's own size, as before (it was read only for the picture's shape here, never for the window). */
+            {
+                const char* ws = getenv("PS3_WINDOW_SIZE");
+                if (ws && *ws) {
+                    u32 cw = base_w, ch = base_h;
+                    ps3_display_window_size(base_w, base_h, &cw, &ch);
+                    win_w = (int)cw; win_h = (int)ch;
+                    VK_LOG("window %dx%d (PS3_WINDOW_SIZE), the frame %ux%u fitted into it\n", win_w, win_h, base_w, base_h);
+                }
+            }
+        #endif
+            s_vk.window = SDL_CreateWindow(behind ? tmp_name : name,
+                                           SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                                           win_w, win_h, flags);"""
+
+        r1 = """    int win_w = (int)base_w, win_h = (int)base_h;
+        #if !defined(__ANDROID__)
+            /* Desktop (Windows + Linux X11/Wayland): honour PS3_WINDOW_SIZE, allow resizing, and request
+             * physical 1:1 HiDPI pixels (SDL_WINDOW_ALLOW_HIGHDPI) so fractional-scaled 4K Wayland outputs
+             * get a 3840x2160 Vulkan drawable instead of a 1280x720 / logical-scaled swapchain. */
+            {
+                u32 cw = base_w, ch = base_h;
+                ps3_display_window_size(base_w, base_h, &cw, &ch);
+                win_w = (int)cw; win_h = (int)ch;
+            }
+            flags |= SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
+        #endif
+            s_vk.window = SDL_CreateWindow(behind ? tmp_name : name,
+                                           SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                                           win_w, win_h, flags);
+        #if !defined(_WIN32) && !defined(__ANDROID__)
+            if (s_vk.window) SDL_PumpEvents();
+        #endif"""
+
+        t2 = """static int vk_sync_stale(void)
+        {
+            if (!vk_sync_switch() || !s_vk.swapchain) return 0;
+            return vk_sync_mode_for(vk_sync_wanted(), s_vk.sc_off_mode) != s_vk.sc_mode;
+        }"""
+
+        r2 = t2 + """
+        static int vk_extent_stale(void)
+        {
+            if (!s_vk.window || !s_vk.swapchain || !s_vk.surface) return 0;
+            int dw = 0, dh = 0;
+            SDL_Vulkan_GetDrawableSize(s_vk.window, &dw, &dh);
+            return dw > 0 && dh > 0 &&
+                   ((u32)dw != s_vk.sc_extent.width || (u32)dh != s_vk.sc_extent.height);
+        }"""
+
+        t3 = "    if (s_vk.windowed && vk_sync_stale()) vk_swapchain_lost();   /* [vsync] the menu's Vertical sync changed */"
+        r3 = "    if (s_vk.windowed && (vk_sync_stale() || vk_extent_stale())) vk_swapchain_lost();   /* [vsync] + Wayland drawable resize */"
+        t4 = "    if (!s_win_wait && s_vk.windowed && vk_sync_stale()) vk_swapchain_lost();   /* [vsync] as vk_present_window_now */"
+        r4 = "    if (!s_win_wait && s_vk.windowed && (vk_sync_stale() || vk_extent_stale())) vk_swapchain_lost();   /* [vsync] + Wayland drawable resize */"
+
+        for label, needle in (("window_open", t1), ("sync_stale", t2), ("present_now", t3), ("fg_present", t4)):
+            if txt.count(needle) != 1:
+                raise SystemExit(f"Expected unique {label} block in rsx_vulkan_backend.c, found {txt.count(needle)}")
+
+        out = txt.replace(t1, r1, 1).replace(t2, r2, 1).replace(t3, r3, 1).replace(t4, r4, 1)
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(out)
+        print("CHANGED")
+      - "{{ dg_gt5_recomp_src_dir }}/ps3recomp/libs/video/rsx_vulkan_backend.c"
+  register: _gt5r_vk_patch
+  changed_when: "'CHANGED' in _gt5r_vk_patch.stdout"
+
+- name: Rebuild GT5 Recomp binary after rsx_vulkan_backend.c patch
+  ansible.builtin.shell:
+    chdir: "{{ dg_box_home }}"
+    cmd: |
+      distrobox-enter -T -n {{ dg_box_name }} -- cmake --build "{{ dg_gt5_recomp_gt5_dir }}/build-linux" --target gt5 -j 16
+  when: _gt5r_vk_patch.changed
+
+- name: Ensure economy-boost mod directory exists when money cheat is enabled
+  ansible.builtin.file:
+    path: "{{ dg_gt5_recomp_gt5_dir }}/mods/economy-boost"
+    state: directory
+    mode: "0755"
+  when: dg_gt5_recomp_money_cheat | bool
+
+- name: Deploy GT5 Recomp economy-boost mod (10x prizes, 90% cheaper cars)
+  ansible.builtin.copy:
+    dest: "{{ dg_gt5_recomp_gt5_dir }}/mods/economy-boost/mod.json"
+    mode: "0644"
+    content: |
+      {
+        "name": "economy-boost",
+        "description": "10x event prize money and 90% cheaper dealer cars.",
+        "default": true,
+        "cars": {
+          "*": {
+            "price": "{{ dg_gt5_recomp_car_price_scale }}"
+          }
+        },
+        "events": {
+          "*": {
+            "prize": "{{ dg_gt5_recomp_event_prize_scale }}"
+          }
+        }
+      }
+  when: dg_gt5_recomp_money_cheat | bool
+
+- name: Remove economy-boost mod when money cheat is disabled
+  ansible.builtin.file:
+    path: "{{ dg_gt5_recomp_gt5_dir }}/mods/economy-boost"
+    state: absent
+  when: not (dg_gt5_recomp_money_cheat | bool)
+
+- name: Top up existing GT5 Recomp savedata credits and apply clean 4K display flags
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -c
+      - |
+        import hashlib, os, struct, sys
+        gt5_dir = sys.argv[1]
+        money_on = sys.argv[2].lower() == "true"
+        want_credits = int(sys.argv[3])
+        mm_sha1 = sys.argv[4].lower()
+        disable_taa = sys.argv[5].lower() == "true"
+        sys.path.insert(0, os.path.join(gt5_dir, "scripts"))
+        import save_backup, save_edit
+
+        sd = os.path.join(gt5_dir, "gamedata/dev_hdd0/home/00000001/savedata")
+        if not os.path.isdir(sd):
+            sys.exit(0)
+
+        eboot = os.path.join(gt5_dir, "input/EBOOT.elf")
+        is_mm = False
+        if os.path.isfile(eboot):
+            h = hashlib.sha1()
+            with open(eboot, "rb") as f:
+                for chunk in iter(lambda: f.read(1 << 20), b""):
+                    h.update(chunk)
+            is_mm = (h.hexdigest().lower() == mm_sha1)
+
+        cap = min(want_credits, 99999999 if is_mm else 20000000)
+        targets = []
+        for entry in sorted(os.listdir(sd)):
+            if entry.endswith(("-GAME", "-BKUP")):
+                p = os.path.join(sd, entry, "GT5.0")
+                if os.path.isfile(p):
+                    targets.append(p)
+        if not targets:
+            sys.exit(0)
+
+        backed_up = False
+        changed_any = False
+        for p in targets:
+            raw, spans = save_edit.read_file(p)
+            writes = []
+
+            if money_on and "user_profile/cash" in spans:
+                cash_off, cash_t = spans["user_profile/cash"]
+                cash_fmt = save_edit.FMT[cash_t]
+                cur_cash = struct.unpack_from(cash_fmt, raw, cash_off)[0]
+
+                lim_off, lim_fmt, cur_lim = None, None, None
+                if "config/cash_limit" in spans:
+                    lim_off, lim_t = spans["config/cash_limit"]
+                    lim_fmt = save_edit.FMT[lim_t]
+                    cur_lim = struct.unpack_from(lim_fmt, raw, lim_off)[0]
+
+                eff_cap = cap
+                if cur_lim is not None:
+                    if is_mm and cur_lim < cap:
+                        writes.append((lim_fmt, lim_off, eff_cap))
+                    elif not is_mm and cur_lim > 0:
+                        eff_cap = min(cap, cur_lim)
+
+                if cur_cash < eff_cap:
+                    writes.append((cash_fmt, cash_off, eff_cap))
+
+            if disable_taa:
+                for key, want_v in (
+                    ("user_profile/option/temporal_aa", 0),
+                    ("user_profile/option/display_margin_hd", 0),
+                    ("user_profile/option/display_margin_hd_adjust_done", 1),
+                ):
+                    if key in spans:
+                        k_off, k_t = spans[key]
+                        k_fmt = save_edit.FMT[k_t]
+                        cur_v = struct.unpack_from(k_fmt, raw, k_off)[0]
+                        if cur_v != want_v:
+                            writes.append((k_fmt, k_off, want_v))
+
+            if not writes:
+                continue
+
+            if not backed_up:
+                save_backup.backup(gt5_dir, "before install_gt5_recomp save tuning", True)
+                backed_up = True
+
+            out = bytearray(raw)
+            for fmt, off, val in writes:
+                struct.pack_into(fmt, out, off, val)
+            save_edit.write_file(p, bytes(out))
+            changed_any = True
+
+        if changed_any:
+            print("CHANGED")
+      - "{{ dg_gt5_recomp_gt5_dir }}"
+      - "{{ dg_gt5_recomp_money_cheat | bool | string }}"
+      - "{{ dg_gt5_recomp_target_credits }}"
+      - "{{ dg_gt5_recomp_master_mod_eboot_sha1 }}"
+      - "{{ dg_gt5_recomp_disable_temporal_aa | bool | string }}"
+  register: _gt5r_save_topup
+  changed_when: "'CHANGED' in _gt5r_save_topup.stdout"
+  when: (dg_gt5_recomp_money_cheat | bool) or (dg_gt5_recomp_disable_temporal_aa | bool)
+
+- name: Render GT5 Recomp 4K Vulkan + controller settings.sh
+  ansible.builtin.template:
+    src: settings.sh.j2
+    dest: "{{ dg_gt5_recomp_gt5_dir }}/settings.sh"
+    mode: "0644"
+
+- name: Install GT5 Recomp launcher script
+  ansible.builtin.template:
+    src: gt5-recomp.sh.j2
+    dest: "{{ dg_gt5_recomp_launcher }}"
+    mode: "0755"
+
+- name: Render GT5 Recomp desktop entry
+  ansible.builtin.template:
+    src: gaming-gt5-recomp.desktop.j2
+    dest: "{{ dg_desktop_render_dir }}/gaming-gt5-recomp.desktop"
+    mode: "0644"
+
+- name: Install GT5 Recomp host desktop entry
+  ansible.builtin.command:
+    cmd: "{{ dg_project_root }}/scripts/install-host-launchers.sh"
+  environment:
+    DG_DESKTOP_RENDER_DIR: "{{ dg_desktop_render_dir }}"
+    DG_HOST_APPLICATIONS_DIR: "{{ dg_host_applications_dir }}"
+  register: _gt5r_host
+  changed_when: >-
+    'installed ' in _gt5r_host.stdout or
+    'removed stale ' in _gt5r_host.stdout
+
+- name: Find superseded gt5-recomp release directories
+  ansible.builtin.find:
+    paths: "{{ dg_gt5_recomp_root }}"
+    patterns:
+      - "gt5-recomp-*"
+    file_type: directory
+    recurse: false
+  register: _gt5r_old_dirs
+
+- name: Prune superseded gt5-recomp release directories after migration
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ _gt5r_old_dirs.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+  when: item.path != dg_gt5_recomp_src_dir
+
+- name: Find superseded gt5-recomp source tarballs in PC/releases
+  ansible.builtin.find:
+    paths: "{{ dg_gt5_recomp_archive | dirname }}"
+    patterns:
+      - "gt5-recomp-v*.tar.gz"
+    file_type: file
+    recurse: false
+  register: _gt5r_old_archives
+
+- name: Prune superseded gt5-recomp source tarballs from PC/releases
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ _gt5r_old_archives.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+  when: item.path != dg_gt5_recomp_archive

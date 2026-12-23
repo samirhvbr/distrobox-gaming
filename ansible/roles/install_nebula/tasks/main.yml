@@ -1,0 +1,180 @@
+---
+- name: Check the pinned Nebula native Linux artifacts
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ dg_nebula_exe }}"
+    - "{{ dg_nebula_bin }}"
+    - "{{ dg_nebula_install_dir }}/current.json"
+  register: _nebula_existing_artifacts
+
+- name: Read the current Nebula version record
+  ansible.builtin.slurp:
+    src: "{{ dg_nebula_install_dir }}/current.json"
+  register: _nebula_existing_current
+  when: _nebula_existing_artifacts.results[2].stat.isreg | default(false)
+
+- name: Determine whether Nebula is already installed at the pinned version
+  ansible.builtin.set_fact:
+    _nebula_ready: >-
+      {{
+        (_nebula_existing_artifacts.results | selectattr('stat.isreg', 'defined') | selectattr('stat.isreg') | list | length == 3)
+        and ((_nebula_existing_current.content | b64decode | from_json).version == dg_nebula_version)
+      }}
+
+- name: Install native Linux Nebula from the owned game image
+  when: not _nebula_ready | bool
+  block:
+    - name: Check the Super Mario Galaxy image
+      ansible.builtin.stat:
+        path: "{{ dg_nebula_game_image }}"
+      register: _nebula_image
+
+    - name: Require the game image
+      ansible.builtin.assert:
+        that:
+          - _nebula_image.stat.isreg | default(false)
+        fail_msg: Set dg_nebula_game_image to the owned RMGE01 revision 0 image.
+
+    - name: Check the disc ID and revision
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -c
+          - |
+            import sys
+            with open(sys.argv[1], 'rb') as image:
+                header = image.read(8)
+            if header[:6] != b'RMGE01' or header[7] != 0:
+                raise SystemExit('Nebula requires RMGE01 revision 0')
+          - "{{ dg_nebula_game_image }}"
+      changed_when: false
+
+    - name: Create Nebula cache and staging directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0755"
+      loop:
+        - "{{ dg_roms_final_root }}/PC/releases"
+        - "{{ dg_nebula_cache_dir }}"
+        - "{{ dg_nebula_nkit_dir }}"
+        - "{{ dg_nebula_stage_dir }}"
+        - "{{ dg_nebula_install_dir }}"
+
+    - name: Download the pinned NKit CLI
+      ansible.builtin.get_url:
+        url: "{{ dg_nebula_nkit_url }}"
+        dest: "{{ dg_nebula_cache_dir }}/NKit_linux-x64_CLI_{{ dg_nebula_nkit_version }}.zip"
+        checksum: "sha256:{{ dg_nebula_nkit_sha256 }}"
+        mode: "0644"
+
+    - name: Extract the NKit CLI
+      ansible.builtin.unarchive:
+        src: "{{ dg_nebula_cache_dir }}/NKit_linux-x64_CLI_{{ dg_nebula_nkit_version }}.zip"
+        dest: "{{ dg_nebula_nkit_dir }}"
+        remote_src: true
+        creates: "{{ dg_nebula_nkit_dir }}/nkit"
+
+    - name: Stage the pinned Nebula Linux tarball in PC/releases
+      ansible.builtin.get_url:
+        url: "{{ dg_nebula_tarball_url }}"
+        dest: "{{ dg_nebula_tarball }}"
+        checksum: "sha256:{{ dg_nebula_tarball_sha256 }}"
+        mode: "0644"
+
+    - name: Unpack the Nebula Linux installer tarball
+      ansible.builtin.unarchive:
+        src: "{{ dg_nebula_tarball }}"
+        dest: "{{ dg_nebula_stage_dir }}"
+        remote_src: true
+        creates: "{{ dg_nebula_stage_dir }}/Nebula-{{ dg_nebula_version }}-linux-x64/install.sh"
+
+    - name: Extract the NKit game files without changing the source image
+      ansible.builtin.command:
+        argv:
+          - "{{ dg_nebula_nkit_dir }}/nkit"
+          - extract
+          - --system
+          - wii
+          - --output
+          - "{{ dg_nebula_extract_root }}"
+          - "{{ dg_nebula_game_image }}"
+        creates: "{{ dg_nebula_extracted_game_dir }}/sys/main.dol"
+
+    - name: Run Nebula unattended portable Linux installer
+      ansible.builtin.command:
+        argv:
+          - sh
+          - "{{ dg_nebula_stage_dir }}/Nebula-{{ dg_nebula_version }}-linux-x64/install.sh"
+          - --disc
+          - "{{ dg_nebula_extracted_game_dir }}"
+          - --portable
+          - "{{ dg_nebula_install_dir }}"
+          - --yes
+      environment:
+        NEBULA_TERMINAL: "1"
+
+    - name: Check the installed Nebula native Linux artifacts
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ dg_nebula_exe }}"
+        - "{{ dg_nebula_bin }}"
+        - "{{ dg_nebula_install_dir }}/current.json"
+      register: _nebula_artifacts
+
+    - name: Read the installed Nebula version
+      ansible.builtin.slurp:
+        src: "{{ dg_nebula_install_dir }}/current.json"
+      register: _nebula_current
+
+    - name: Require a complete native Nebula installation
+      ansible.builtin.assert:
+        that:
+          - _nebula_artifacts.results | selectattr('stat.isreg', 'defined') | selectattr('stat.isreg') | list | length == 3
+          - (_nebula_current.content | b64decode | from_json).version == dg_nebula_version
+        fail_msg: Nebula native Linux installer did not produce a complete installation.
+
+  always:
+    - name: Remove temporary NKit extraction and installer stage
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ dg_nebula_extract_root }}"
+        - "{{ dg_nebula_stage_dir }}"
+
+- name: Remove any extraction left by an earlier completed Nebula install
+  ansible.builtin.file:
+    path: "{{ dg_nebula_extract_root }}"
+    state: absent
+
+- name: Create Nebula launcher directory
+  ansible.builtin.file:
+    path: "{{ dg_box_home }}/bin"
+    state: directory
+    mode: "0755"
+
+- name: Install Nebula launcher
+  ansible.builtin.template:
+    src: nebula-galaxy.sh.j2
+    dest: "{{ dg_nebula_launcher }}"
+    mode: "0755"
+
+- name: Render Nebula desktop entry
+  ansible.builtin.template:
+    src: nebula-galaxy.desktop.j2
+    dest: "{{ dg_desktop_render_dir }}/gaming-nebula-galaxy.desktop"
+    mode: "0644"
+
+- name: Install Nebula host desktop entry
+  ansible.builtin.command:
+    cmd: "{{ dg_project_root }}/scripts/install-host-launchers.sh"
+  environment:
+    DG_DESKTOP_RENDER_DIR: "{{ dg_desktop_render_dir }}"
+    DG_HOST_APPLICATIONS_DIR: "{{ dg_host_applications_dir }}"
+  register: _nebula_host_launchers
+  changed_when: >-
+    'installed ' in _nebula_host_launchers.stdout or
+    'removed stale ' in _nebula_host_launchers.stdout

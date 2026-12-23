@@ -1,5 +1,7 @@
 # DOOM 3 via DUDE
 
+The source checkout is pinned to [v0.9.12](https://github.com/Inkub0/dude/releases/tag/v0.9.12), commit `0276d74677866092468598e6287460948f53fe58`, for reproducible native Vulkan builds. Re-running `install-dude.yml` updates the binary without changing the owned Doom 3 data.
+
 **DUDE** (Doom3 Unified Development Engine) is a modernized fork of **dhewm3** — the
 classic Doom 3 source port — with new **OpenGL 3.3** and **Vulkan 1.4** renderers and
 an opt-in enhancement suite (shadow maps, HDR, SSAO, PBR, SMAA/FXAA/FSR2; ray-traced
@@ -49,3 +51,11 @@ removable **STEAM drive** at `/run/media/akitaonrails/STEAM/steamapps/common/Doo
 the launcher auto-detects Steam libraries including removable-drive mounts. BFG
 Edition (also installed) is intentionally not used — DUDE needs the classic data.
 8BitDo works via SDL2 (native gamepad support).
+
+## 2026-11-01 – 2026-12-21 release updates
+
+0.9.7 fixed Vulkan and path-tracing cache hitches and applied a default gamepad layout only when no pad buttons were bound; **0.9.11** added Vulkan descriptor-buffer/pipeline performance improvements and RoE (`d3xp`) lighting/shadow fixes; **0.9.12** adds native Linux Vulkan NVIDIA DLSS SR/DLAA + Ray Reconstruction (via driver NGX), NVIDIA Reflex (`r_lowLatency`), flashlight/muzzle ray-traced bounce, and async texture/BLAS streaming. The pinned native build keeps the existing renderer and graphics configuration.
+
+> **2026-11-10 release check:** DUDE is built from a pinned git commit, not a
+> release asset; the sweep reports it as `SOURCE` and it is updated by bumping
+> `dg_dude_ref` and rebuilding, separately from the release sweep.

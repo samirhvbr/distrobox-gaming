@@ -7,6 +7,7 @@
     path: "{{ item.base }}"
     checksum_algorithm: sha1
   register: _rp_base
+  when: item.prepatched_src is not defined
 
 - name: "{{ item.name }} — fail when base ROM is missing"
   ansible.builtin.fail:
@@ -14,7 +15,9 @@
       Missing base ROM for "{{ item.name }}": {{ item.base }}
       (needs sha1 {{ item.base_sha1 }}). If you only have it zipped, extract the
       raw ROM first. See docs/rom-patches.md.
-  when: not _rp_base.stat.exists
+  when:
+    - item.prepatched_src is not defined
+    - not _rp_base.stat.exists
 
 - name: "{{ item.name }} — fail when base ROM is the wrong revision"
   ansible.builtin.fail:
@@ -23,6 +26,7 @@
       {{ item.base_sha1 }} for "{{ item.name }}". The patch is specific to that
       revision and would corrupt any other dump.
   when:
+    - item.prepatched_src is not defined
     - _rp_base.stat.exists
     - _rp_base.stat.checksum != item.base_sha1
 
@@ -38,6 +42,45 @@
     state: directory
     mode: "0755"
   when: not _rp_out.stat.exists
+
+- name: "{{ item.name }} — back up the original before in-place replace (once)"
+  # In-place entries (prepatched_src replacing an existing library ROM) keep the
+  # previous dump at <out>.bak; force:false so reruns never overwrite the backup.
+  ansible.builtin.copy:
+    src: "{{ item.out }}"
+    dest: "{{ item.out }}.bak"
+    remote_src: true
+    force: false
+    mode: "0644"
+  when:
+    - item.backup | default(false)
+    - _rp_out.stat.exists
+    - _rp_out.stat.checksum != item.out_sha1
+
+- name: "{{ item.name }} — install the pre-patched ROM (in place)"
+  ansible.builtin.copy:
+    src: "{{ item.prepatched_src }}"
+    dest: "{{ item.out }}"
+    mode: "0644"
+  when: >-
+    item.prepatched_src is defined
+    and (not _rp_out.stat.exists or _rp_out.stat.checksum != item.out_sha1)
+
+- name: "{{ item.name }} — verify the installed pre-patched ROM hash"
+  ansible.builtin.stat:
+    path: "{{ item.out }}"
+    checksum_algorithm: sha1
+  register: _rp_verify
+  when: item.prepatched_src is defined
+
+- name: "{{ item.name }} — fail when the installed ROM hash mismatches"
+  ansible.builtin.fail:
+    msg: >-
+      {{ item.out }} sha1 is {{ _rp_verify.stat.checksum }}, expected
+      {{ item.out_sha1 }} for "{{ item.name }}".
+  when:
+    - item.prepatched_src is defined
+    - _rp_verify.stat.checksum != item.out_sha1
 
 - name: "{{ item.name }} — apply patch (hash-verified)"
   # The applier asserts the base sha1 before patching and the output sha1 after,
@@ -58,7 +101,8 @@
       - "{{ item.out_sha1 }}"
   changed_when: true
   when: >-
-    not _rp_out.stat.exists or _rp_out.stat.checksum != item.out_sha1
+    item.prepatched_src is not defined
+    and (not _rp_out.stat.exists or _rp_out.stat.checksum != item.out_sha1)
 
 - name: "{{ item.name }} — report"
   ansible.builtin.debug:
@@ -67,3 +111,70 @@
       {{ 'up to date'
          if (_rp_out.stat.exists and _rp_out.stat.checksum == item.out_sha1)
          else 'patched now' }}).
+
+# Optional MSU-1 audio sidecars (SNES MSU-1 hacks such as F-Zero CGP). MSU-1
+# emulators find the audio by ROM basename, so every sidecar is hardlinked next
+# to the patched ROM with the entry's msu_prefix swapped for the out basename
+# (hardlinks: same NAS filesystem, zero extra space, either copy survives the
+# other being moved or deleted).
+- name: "{{ item.name }} — find MSU-1 sidecar files"
+  ansible.builtin.find:
+    paths: "{{ item.msu_src }}"
+    patterns: "{{ item.msu_prefix }}.msu,{{ item.msu_prefix }}-*.pcm"
+  register: _rp_msu
+  when: item.msu_src is defined
+
+- name: "{{ item.name }} — hardlink MSU-1 sidecars beside the patched ROM"
+  ansible.builtin.file:
+    src: "{{ _msu_file.path }}"
+    dest: >-
+      {{ (item.out | dirname) ~ '/'
+         ~ (_msu_file.path | basename
+            | replace(item.msu_prefix, item.out | basename | splitext | first)) }}
+    state: hard
+    force: true
+  loop: "{{ _rp_msu.files }}"
+  loop_control:
+    loop_var: _msu_file
+    label: "{{ _msu_file.path | basename }}"
+  when: item.msu_src is defined
+
+# When ES-DE is configured with LoadGamelistOnly (cache-only startup), a new
+# patched ROM file will not appear until registered in ES-DE/gamelists/<sys>/gamelist.xml.
+- name: "{{ item.name }} — check whether ES-DE is running before updating gamelist"
+  ansible.builtin.command:
+    argv: [pgrep, -x, es-de]
+  register: _rp_esde_running
+  failed_when: false
+  changed_when: false
+  when: item.esde_system is defined
+
+- name: "{{ item.name }} — register patched ROM in cached ES-DE gamelist"
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -c
+      - |
+        import os, sys, xml.etree.ElementTree as ET
+        gl_path, rel_rom, disp_name = sys.argv[1], "./" + os.path.basename(sys.argv[2]), sys.argv[3]
+        if not os.path.isfile(gl_path):
+            raise SystemExit(0)
+        tree = ET.parse(gl_path)
+        root = tree.getroot()
+        for g in root.findall("game"):
+            if (g.findtext("path") or "") == rel_rom:
+                raise SystemExit(0)
+        game = ET.SubElement(root, "game")
+        ET.SubElement(game, "path").text = rel_rom
+        ET.SubElement(game, "name").text = disp_name
+        ET.indent(tree, space="\t")
+        tree.write(gl_path, encoding="utf-8", xml_declaration=True)
+        print("ADDED")
+      - "{{ dg_box_home }}/ES-DE/gamelists/{{ item.esde_system }}/gamelist.xml"
+      - "{{ item.out }}"
+      - "{{ item.esde_name | default(item.name) }}"
+  when:
+    - item.esde_system is defined
+    - _rp_esde_running.rc != 0
+  register: _rp_esde_add
+  changed_when: "'ADDED' in _rp_esde_add.stdout"

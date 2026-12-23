@@ -3,7 +3,10 @@
 Data-driven patcher for GBA/console romhacks distributed as **IPS** or **BPS**
 patches. Each entry hard-patches a hash-verified base ROM and writes a finished
 ROM into a library the emulators already scan (EmuDeck `roms/`, `roms_mid/…`),
-so it plays with nothing to load at runtime.
+so it plays with nothing to load at runtime. Entries can also install a
+**pre-patched ROM** instead (`prepatched_src`, hash-verified copy; with
+`backup: true` it can replace a library ROM in place, keeping the original as
+`<name>.bak` and restoring it on revert).
 
 The applier asserts the **base** SHA-1 before touching a byte and the **output**
 SHA-1 after, so a wrong-region/revision base or a corrupt patch fails loudly
@@ -35,6 +38,24 @@ correct result.
 | **F-Zero: Vintage Velocity Ace (EN v3.0)** — F-Zero 99 course layouts + larger Mute City tracks. | same Maximum Velocity base (`8a08e29e…`). | `F-Zero - Vintage Velocity Ace (v3.0).gba` (`962f357d…`, expands to 8 MiB) |
 | **Super Metroid Redux (v1.5)** — large overhaul (map system, Project Base features, bugfixes). Main IPS only; the zip's optional add-on patches are not applied. | headerless No-Intro `Super Metroid (Japan, USA) (En,Ja).sfc` — `da957f0d…` (CRC `d63ed5f8`). | `Super Metroid Redux.sfc` (`0f4133f2…`, matches the author's prebuilt Redux ROM) |
 | **Return to Yoshi's Island — Demo 2 (Kaze Emanuar, N64)** — a **BPS** patch (NAS-staged `patch_src`), output into `roms_mid/n64` alongside the stock Mario ROMs. **HEAVY hack — emulator-picky** (see below). | `Super Mario 64 (USA) [!]` `.z64` — `9bef1128…` (read from the SM64 decomp-port baserom, the only verified copy on the box; never modified). | `Return to Yoshi's Island (Demo 2 v1.06).z64` (`4e91e237…`) |
+| **F-Zero Community Grand Prix P1/P2/P3 (CGP)** — 55 tracks (the 15 main, both BS leagues, 30 new), improved CPU, free boosting from lap 2, LEGEND difficulty. Three packs differing only in vehicle roster (see the group_vars comment); all three coexist. **MSU-1 audio** — see below. | headerless No-Intro `F-Zero (USA).sfc` — `d3efd32b…` (CRC `aa0e31de`), from `roms/snes/originals/` (the 1 MiB `roms/snes/F-Zero (USA).sfc` is a different dump — don't use it). | `F-Zero Community Grand Prix P1 (CGP).sfc` (`be5fc510…`), `…P2…` (`bf288290…`), `…P3…` (`b4dc5f38…`), each 2.5 MiB |
+| **Sonic the Hedgehog Vol.2 v1.7b (Terwilf, NES)** — turns Somari into a full Sonic 1 port: redesigned levels, fixed physics + spin dash, new soundtrack (EPSM expansion audio on Mesen2, classic OST otherwise), Super Sonic with all 7 emeralds, level select on Select, Konami-code secret menu. **Pre-patched ROM installed in place** (`prepatched_src`, no base check): the hack expects the "Somari (Sonic Retro Version)" dump (CRC `51589DAF`) but the box's Somari.nes is a different dump (CRC `bc879cab`). Original kept as `Somari.nes.bak`; revert restores it. | n/a — prebuilt ROM (NAS-staged `ROMS_FINAL/nes/romhack-patches/Sonic Vol 2 (v1.7b).nes`) | `nes/Somari.nes` **replaced in place** (`2b8ad733…`, 768 KiB) |
+| **Castlevania: The Holy Relics (Optomon, NES, 2017)** — complete CV1 overhaul: all-new stages, graphics, music, sub-weapons and relics. Patches the **PRG1 (Rev 1)** ROM per the author. Installed **alongside** the untouched original (second ES-DE entry). User's zip in `ROMS_FINAL/PC/mods/romhacks/`; patch NAS-staged in `ROMS_FINAL/nes/romhack-patches/`. | `nes/Castlevania (USA) (Rev 1).nes` — `2d1dcd85…` | `nes/Castlevania (USA) (Rev 1) - The Holy Relics.nes` (`7ac40468…`) |
+| **Fantasia Gameplay Hack v0.1 (tryphon, Genesis, RHDN #8579)** — removes turnaround, jump-prep and landing lag animations so Mickey keeps momentum, lightens swimming physics, shrinks Mickey's hurtbox when attacking, and adds built-in cheats (`A+B+C+Start` on title = invulnerability; while paused: `A+B+C+Right` = next scene, `A+B+C+Up` = next stage). Committed in `roles/install_rom_patches/files/fantasia_gameplay_hack_v0.1.ips` (zip archived in `ROMS_FINAL/PC/mods/romhacks/fantasia-0.1.zip` and `ROMS_FINAL/genesis/romhack-patches/`) and registered in ES-DE's cached `genesis` gamelist so `LoadGamelistOnly` picks it up immediately. | `ROMS_FINAL/genesis/Fantasia.gen` (World Rev 00 `GM MK-1021 -00`, CRC `34e04627`) — `e1d84357…` | `genesis/Fantasia (World) (Gameplay Hack v0.1).md` (`2316aba8…`, expands 512 → 640 KiB) |
+
+### F-Zero CGP — MSU-1 audio sidecars
+
+The CGP packs ship MSU-1 CD-audio (61 `.pcm` tracks + a `.msu` marker per pack,
+~1.1 GB each; zips + extracted folders archived at
+`ROMS_FINAL/snes/romhack-patches/F-Zero CGP P*/`). MSU-1 emulators find audio
+**by ROM basename**, so the entries set `msu_src` + `msu_prefix` and the role
+**hardlinks** every sidecar next to the patched ROM, renamed from the pack
+prefix (`F-Zero CGP P1-7.pcm`) to the ROM basename
+(`F-Zero Community Grand Prix P1 (CGP)-7.pcm`). Hardlinks cost no extra space
+(same NAS filesystem) and survive either path being moved/deleted. Verified
+2026-09-22: RetroArch Snes9x reports `ROM+RAM+BAT+MSU-1` on the P1 ROM (music
+needs an MSU-1 core — bsnes/Snes9x; on other cores the game plays silent).
+Reverting (`dg_rom_patches_revert=true`) removes the sidecars too.
 
 The archives also ship JP/Europe patch variants; only the International (EN/US)
 patches are committed, matching the box's dumps. The two F-Zero hacks are kept as
@@ -78,4 +99,9 @@ untouched. After a run, rescan the GBA gamelist in ES-DE to pick up new entries.
    IPS vs BPS applier), optional `patch_src` (absolute path for a NAS-staged
    patch), `out` (path), `out_sha1`. Get `out_sha1` by applying the patch once
    and hashing the result.
-3. Run the playbook. The base and output are both hash-checked.
+3. **MSU-1 hacks (SNES CD-audio packs):** also set `msu_src` (directory with
+   the extracted pack) and `msu_prefix` (the pack's original file prefix). The
+   role hardlinks every `<prefix>.msu` / `<prefix>-*.pcm` beside the patched
+   ROM, renamed to the ROM's basename — MSU-1 pairs audio by filename, so if
+   you rename `out`, the sidecars follow automatically.
+4. Run the playbook. The base and output are both hash-checked.

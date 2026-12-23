@@ -1,4 +1,23 @@
 ---
+# Pin the container manager BEFORE any distrobox call below. distrobox
+# autodetects a manager, and a host that also has podman installed will
+# autodetect podman and fail to find the docker-backed box. This must come
+# first: the "Check if distrobox exists" step just below runs `distrobox list`,
+# which would otherwise look at the wrong manager and recreate the box.
+- name: Ensure the host distrobox config directory exists
+  ansible.builtin.file:
+    path: "{{ dg_distrobox_conf | dirname }}"
+    state: directory
+    mode: "0755"
+
+- name: Pin distrobox to the box's container manager on the host
+  ansible.builtin.lineinfile:
+    path: "{{ dg_distrobox_conf }}"
+    regexp: '^\s*container_manager\s*='
+    line: 'container_manager="{{ dg_container_manager }}"'
+    create: true
+    mode: "0644"
+
 - name: Check if distrobox exists
   ansible.builtin.shell: "distrobox list 2>/dev/null | awk '{print $3}' | grep -qx {{ dg_box_name }}"
   register: _box_exists
@@ -11,6 +30,11 @@
     state: directory
     mode: "0755"
 
+- name: Inspect Steam library root ownership
+  ansible.builtin.stat:
+    path: "{{ dg_steam_root }}"
+  register: _dg_steam_root_stat
+
 - name: Ensure Steam library root is writable by the box user
   become: true
   ansible.builtin.file:
@@ -19,6 +43,11 @@
     owner: "{{ dg_host_uid }}"
     group: "{{ dg_host_gid }}"
     mode: "0755"
+  when: >-
+    not _dg_steam_root_stat.stat.exists or
+    _dg_steam_root_stat.stat.uid != dg_host_uid | int or
+    _dg_steam_root_stat.stat.gid != dg_host_gid | int or
+    _dg_steam_root_stat.stat.mode != '0755'
 
 - name: Build distrobox create command
   # Note on :ro for NFS paths: when the host has the same NFS share

@@ -2,7 +2,7 @@
 
 Ansible playbooks for an Arch-based distrobox named `gaming`. Sets up ES-DE,
 standalone emulators (shadPS4 for PS4, Dolphin for GC/Wii, PCSX2 for PS2,
-DuckStation for PS1, Flycast for Dreamcast, xemu for Xbox, RPCS3 for PS3,
+DuckStation for PS1, Flycast for Dreamcast, Ymir for Sega Saturn, xbased for Xbox, RPCS3 for PS3,
 PPSSPP for PSP, Azahar for 3DS, Eden for Switch, Cemu for Wii U, RetroArch, and
 Supermodel for Sega Model 3), RetroArch cores, host-side Walker desktop
 launcher rendering/install scripts, DLC/patch batch installers for PS3 and
@@ -98,6 +98,7 @@ ansible-playbook site.yml --tags pcsx2_textures  # PCSX2 HD texture packs + per-
 ansible-playbook site.yml --tags pc_racing       # prepare tested Windows PC racing games via Wine
 ansible-playbook site.yml --tags sonic_p06       # install Sonic Project '06 via system Wine
 ansible-playbook site.yml --tags unleashed_recomp # install native Unleashed Recompiled Flatpak
+ansible-playbook site.yml --tags ogm             # render the ogm (omarchy-games-menu) catalog fragment
 ```
 
 ## Path Configuration
@@ -200,8 +201,9 @@ dg_host_gid: 1000
 - RetroArch plus 25 buildbot cores (fbneo, mednafen variants, etc.) and
   all 8 asset packs (info, assets, autoconfig, cheats, databases, shaders,
   overlays) — ~760 MB total
-- Atari 2600, 5200, 7800 and Lynx as ES-DE systems on cores that list
-  already carried (`docs/atari.md`)
+- Atari 2600, 5200, 7800 and Lynx as **opt-in** ES-DE systems
+  (`dg_atari_enabled`, off by default) on cores the list already carried
+  (`docs/atari.md`)
 - Minimal zsh + starship prompt inside the box
 
 ### Per-emulator
@@ -212,7 +214,8 @@ dg_host_gid: 1000
   Xbox-style Pad1 binding via SDL backend, `Select+Start` shutdown hotkey
 - Dolphin 8BitDo Ultimate 2 defaults for GameCube and Wii profiles
 - DuckStation Vulkan/PGXP/widescreen defaults
-- xemu config plus BIOS/HDD links from `$DG_BIOS_ROOT`
+- xbased 4K/FSR/16× AF defaults plus pre-registered Xbox ROM directories
+- Ymir Vulkan/deinterlaced/mesh-transparency defaults, Saturn IPL/cartridge BIOS links, and per-game backup RAM
 - shadPS4 wrapper launching QtLauncher-managed builds, Driveclub-specific
   `CUSA00003.toml` config with v1.28 patch XML, PS4 11.00 sys_module symlinks
 
@@ -263,8 +266,8 @@ dg_host_gid: 1000
 - Repo-managed Walker desktop entries for every emulator, defined as data in
   `group_vars/all/launchers.yml` and rendered via a single Jinja2 template.
   Each Exec line is wrapped with the NVIDIA-preference env vars.
-- Entries cover: ES-DE, Dolphin, DuckStation, PCSX2, PPSSPP, RPCS3, xemu,
-  Eden, Cemu, Vita3K, shadPS4 (Driveclub + No Patch + GUI), Flycast,
+- Entries cover: ES-DE, Dolphin, DuckStation, PCSX2, PPSSPP, RPCS3, xbased,
+  Ymir, Eden, Cemu, Vita3K, shadPS4 (Driveclub + No Patch + GUI), Flycast,
   Xenia Manager, Sonic P-06, and Unleashed Recompiled when their wrappers exist.
 - Ansible renders entries into `config/desktop/rendered/`; it does not write
   into the host applications directory from inside the distrobox. Install or
@@ -341,6 +344,11 @@ The `extract_ps3_dlc.py` extractor uses the PKG's filename version
 (e.g. `-A0122-V0100-`) and compares against the destination's
 `PARAM.SFO` VERSION to decide whether to re-extract. Re-running after
 all patches are applied is a no-op.
+
+The update checker only publishes a downloaded `.pkg` after its size matches
+the PSN metadata. Incomplete transfers are cleaned up, and cached packages
+with the wrong size are reported as missing so they can be downloaded again.
+`--download` exits nonzero if any requested patch fails to download.
 
 ### Capping a game at a specific patch version
 
@@ -448,6 +456,7 @@ ansible/                            # Ansible playbooks and roles (primary)
     emulators.yml                   # per-emulator INI settings
     esde.yml                        # ES-DE system definitions
     launchers.yml                   # rendered host desktop launcher definitions
+    ogm.yml                         # ogm (omarchy-games-menu) catalog metadata
     gpu.yml                         # NVIDIA preference config
     shadps4.yml                     # shadPS4 release / path config
     xenia.yml                       # Xenia Manager config
@@ -479,6 +488,7 @@ ansible/                            # Ansible playbooks and roles (primary)
     install_pc_racing/              # Wine wrappers for tested Windows racing games
     install_sonic_p06/              # Wine wrapper for Sonic Project '06
     install_unleashed_recomp/       # native Unleashed Recompiled Flatpak install
+    ogm_catalog/                    # host-side ogm (omarchy-games-menu) catalog fragment
 scripts/                            # helper scripts invoked by the Ansible roles
 config/                             # live config source trees (emulator INIs, ES-DE, desktop templates)
 docs/                               # historical notes and focused docs
@@ -488,8 +498,14 @@ docs/                               # historical notes and focused docs
 
 Core setup & rebuild:
 
+- **[Sources & downloads](docs/sources.md)** — upstream repos/pages for every native port, recomp, decomp, fan game and ROM-hack tool, if you want to grab a build yourself
+- **[Save backups](docs/save-backups.md)** — mirror emulator/PC-port saves to the NAS (`backup-saves`) and restore them on a fresh remount (`restore-saves`)
+- **[Restricted game runtime](docs/game-runtime-security.md)** — the migrated `gaming` container and a narrower Lichii runtime
 - [Rebuild Runbook](docs/rebuild-runbook.md) — from-scratch rebuild, opt-in tags, standalone playbooks
 - [External Installers](docs/external-installers.md) — download inventory for the opt-in Windows/Wine games and tools
+- [ogm launcher integration](docs/ogm-launcher.md) — omarchy-games-menu catalog fragment, `ogm scan` hooks
+- [Unsupported / parked games](docs/unsupported-games.md) — games/mods we couldn't get working; the detailed trail lives in GitHub issues
+- [Forza database editing](docs/forza-database-editing.md) — edit FM4/FM2 car prices & economy in gamedb.slt; swap PFP career/easy (Sandbox) modes; revert
 - [Atari ST / Hatari](docs/atari-st.md) — focused installation, BIOS setup and mandatory validation
 
 - [Controller Hotkeys](docs/controller-hotkeys.md) · [Input Latency](docs/input-latency.md) · [Hyprland Gaming](docs/hyprland-gaming.md)
@@ -507,6 +523,7 @@ Mods, patches & HD textures:
 Windows / Wine games:
 
 - [PC Racing Games](docs/pc-racing.md) — Colin McRae Rally, OutRun 2006, Sega Rally, DiRT
+- [PC racing launcher opportunities](docs/pc-racing-launcher-opportunities.md) — existing community tools and candidates for a simpler setup launcher
 - **[Driveclub shadPS4](docs/driveclub-shadps4.md)** — working v1.00 recipe, all dead ends captured
 - [GT5 Master Mod](docs/gt5-master-mod.md) · [Project Forza Plus (FM2/3/4/FH1 on Xenia)](docs/project-forza.md)
 - [Sonic Project '06](docs/sonic-p06.md) · [Hedge Mod Manager](docs/hedge-mod-manager.md) · [Dusk / Twilight Princess](docs/dusk-twilight-princess.md)

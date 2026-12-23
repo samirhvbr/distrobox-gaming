@@ -1,0 +1,199 @@
+---
+# Project Gotham Racing 4 (tazzkiller/PGR4_2026) — Xbox 360 TU2 static
+# recompilation. Stages the pinned release zip, extracts the owned PGR4 ISO
+# once via extract-xiso, stages Title Update 2 (XboxUnity TUID 21625), symlinks
+# the optional 6.5 GB HD texture pack when present, seeds a maxed-out 4K
+# pgr4.toml, and publishes a host-side GE-Proton launcher and desktop entry.
+
+- name: Check the owned Project Gotham Racing 4 Xbox 360 ISO
+  ansible.builtin.stat:
+    path: "{{ dg_pgr4_iso }}"
+  register: _pgr4_iso
+
+- name: Require the owned PGR4 Xbox 360 ISO
+  ansible.builtin.assert:
+    that: _pgr4_iso.stat.exists
+    fail_msg: "Need the owned PGR4 ISO at {{ dg_pgr4_iso }}. See docs/pgr4-recomp.md."
+
+- name: Check for a running PGR4 Recomp session before install
+  ansible.builtin.command: pgrep -f '[/\\](pgr4|PGR4Launcher)\.exe'
+  register: _pgr4_running
+  failed_when: false
+  changed_when: false
+
+- name: Require PGR4 Recomp to be closed
+  ansible.builtin.assert:
+    that: _pgr4_running.rc == 1
+    fail_msg: "Close Project Gotham Racing 4 (Recomp) before re-running the installer."
+
+- name: Create PGR4 Recomp directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ dg_roms_final_root }}/PC/releases"
+    - "{{ dg_pgr4_tu2_dir_nas }}"
+    - "{{ dg_pgr4_hd_pack_dir }}"
+    - "{{ dg_pgr4_root }}"
+    - "{{ dg_pgr4_release_dir }}"
+    - "{{ dg_pgr4_game_dir }}"
+    - "{{ dg_pgr4_tu2_dir }}"
+    - "{{ dg_pgr4_compatdata }}"
+    - "{{ dg_pgr4_docs_dir }}"
+    - "{{ dg_box_home }}/bin"
+
+- name: Stage the pinned PGR4 2026 release zip in PC/releases
+  ansible.builtin.get_url:
+    url: "{{ dg_pgr4_asset_url }}"
+    dest: "{{ dg_pgr4_archive }}"
+    checksum: "sha256:{{ dg_pgr4_asset_sha256 }}"
+    mode: "0644"
+
+- name: Unpack the pinned PGR4 2026 release
+  ansible.builtin.unarchive:
+    src: "{{ dg_pgr4_archive }}"
+    dest: "{{ dg_pgr4_release_dir }}"
+    remote_src: true
+    creates: "{{ dg_pgr4_app_dir }}/pgr4.exe"
+
+- name: Stage PGR4 Title Update 2 (LIVE STFS package)
+  ansible.builtin.get_url:
+    url: "{{ dg_pgr4_tu2_url }}"
+    dest: "{{ dg_pgr4_tu2_dest }}"
+    checksum: "sha256:{{ dg_pgr4_tu2_sha256 }}"
+    mode: "0644"
+
+- name: Extract the owned PGR4 Xbox 360 ISO into tools/pgr4-recomp/game/
+  ansible.builtin.command:
+    argv:
+      - distrobox-enter
+      - -T
+      - -n
+      - "{{ dg_box_name }}"
+      - --
+      - extract-xiso
+      - -d
+      - "{{ dg_pgr4_game_dir }}"
+      - -x
+      - "{{ dg_pgr4_iso }}"
+    chdir: "{{ dg_box_home }}"
+    creates: "{{ dg_pgr4_game_dir }}/default.xex"
+
+- name: Symlink Title Update 2 into tools/pgr4-recomp/title-update/
+  ansible.builtin.file:
+    src: "{{ dg_pgr4_tu2_dest }}"
+    dest: "{{ dg_pgr4_tu2_dir }}/tu00000002_00000000"
+    state: link
+    force: true
+
+- name: Seed maxed-out 4K pgr4.toml (preserves later launcher/in-game edits)
+  ansible.builtin.template:
+    src: pgr4.toml.j2
+    dest: "{{ dg_pgr4_toml }}"
+    mode: "0644"
+    force: false
+
+- name: Upgrade existing pgr4.toml once to v1.90 Ultra+ Enhanced Details (details = 3)
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -c
+      - |
+        import os, re
+        p = {{ dg_pgr4_toml | to_json }}
+        stamp = {{ (dg_pgr4_root ~ '/.dg-pgr4-ultra-plus-v190') | to_json }}
+        if os.path.exists(stamp) or not os.path.isfile(p):
+            raise SystemExit(0)
+        txt = open(p, encoding="utf-8").read()
+        new = re.sub(r"(?m)^pgr4_settings_version\s*=\s*10\b", "pgr4_settings_version = 13", txt)
+        new = re.sub(r"(?m)^pgr4_native_details\s*=\s*2\b", "pgr4_native_details = 3", new)
+        changed = (new != txt)
+        if changed:
+            open(p, "w", encoding="utf-8").write(new)
+        open(stamp, "w", encoding="utf-8").write("1\n")
+        if changed:
+            print("CHANGED")
+  register: _pgr4_ultraplus
+  changed_when: "'CHANGED' in _pgr4_ultraplus.stdout"
+
+- name: Check whether the optional 6.5 GB HD texture pack is staged
+  ansible.builtin.stat:
+    path: "{{ dg_pgr4_hd_pack_dest }}"
+  register: _pgr4_hd_pack
+
+- name: Symlink optional textures_hd.pak beside pgr4.exe when present
+  ansible.builtin.file:
+    src: "{{ dg_pgr4_hd_pack_dest }}"
+    dest: "{{ dg_pgr4_app_dir }}/textures_hd.pak"
+    state: link
+    force: true
+  when: _pgr4_hd_pack.stat.exists
+
+- name: Symlink persistent game/, title-update/, and pgr4.toml into release dir
+  ansible.builtin.file:
+    src: "{{ item.src }}"
+    dest: "{{ dg_pgr4_app_dir }}/{{ item.name }}"
+    state: link
+    force: true
+  loop:
+    - { src: "{{ dg_pgr4_game_dir }}", name: game }
+    - { src: "{{ dg_pgr4_tu2_dir }}", name: title-update }
+    - { src: "{{ dg_pgr4_toml }}", name: pgr4.toml }
+
+- name: Point current/ symlink at the active PGR4 2026 release
+  ansible.builtin.file:
+    src: "{{ dg_pgr4_app_dir }}"
+    dest: "{{ dg_pgr4_current }}"
+    state: link
+    force: true
+
+- name: Find superseded PGR4 2026 release directories
+  ansible.builtin.find:
+    paths: "{{ dg_pgr4_root }}/releases"
+    file_type: directory
+    recurse: false
+  register: _pgr4_old_releases
+
+- name: Prune superseded PGR4 2026 release directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ _pgr4_old_releases.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+  when: item.path != dg_pgr4_release_dir
+
+- name: Find superseded PGR4 2026 archives in PC/releases
+  ansible.builtin.find:
+    paths: "{{ dg_pgr4_archive | dirname }}"
+    patterns:
+      - "PGR4_v*.zip"
+    file_type: file
+    recurse: false
+  register: _pgr4_old_archives
+
+- name: Prune superseded PGR4 2026 archives from PC/releases
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ _pgr4_old_archives.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+  when: item.path != dg_pgr4_archive
+
+- name: Install the host-side GE-Proton PGR4 Recomp launcher
+  ansible.builtin.template:
+    src: pgr4-recomp.sh.j2
+    dest: "{{ dg_pgr4_launcher }}"
+    mode: "0755"
+
+- name: Render the PGR4 Recomp desktop entry
+  ansible.builtin.template:
+    src: pgr4-recomp.desktop.j2
+    dest: "{{ dg_desktop_render_dir }}/pgr4-recomp.desktop"
+    mode: "0644"
+
+- name: Publish the PGR4 Recomp desktop entry
+  ansible.builtin.command: "{{ dg_project_root }}/scripts/install-host-launchers.sh"
+  changed_when: false

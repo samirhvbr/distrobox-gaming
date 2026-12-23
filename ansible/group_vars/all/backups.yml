@@ -1,0 +1,496 @@
+---
+# Save-data backup/restore configuration.
+#
+# dg_backup_root is where host-side helpers mirror emulator and PC-port saves
+# on the NAS (one subdir per set). The game runtime does not need write access
+# to this mount. Override both NAS paths in host_vars/localhost.yml if needed.
+#
+# `dg_save_sets` is the data-driven inventory of what to back up. Each entry:
+#   name : unique label -> becomes the backup subdir (no spaces)
+#   src  : path RELATIVE TO dg_box_home of a directory holding save data
+# The backup-saves / restore-saves helpers (role backup_saves) iterate this
+# list; a src that doesn't exist locally is silently skipped, so it's safe to
+# list a save dir a game only creates once you've played it.
+#
+# !!! When you install a NEW emulator or game, ADD its save path(s) here. !!!
+# (See docs/save-backups.md and the CLAUDE.md note.)
+
+# Parent for save backups. Moved 2026-10-11 from the QNAP
+# (/mnt/chad/TERACHAD/restic) to the rebuilt Synology GIGACHAD, to rebalance
+# capacity: the QNAP pool was ~85 TB used while the new Synology pool was
+# nearly empty. The restic machine repos live beside it.
+dg_save_backup_nas_root: /mnt/gigachad/restic
+dg_save_backup_nas_mount: /mnt/gigachad
+
+dg_backup_root: "{{ dg_save_backup_nas_root }}/dg-save"
+
+# Restore is opt-in: set true (e.g. on a from-scratch remount) to have the
+# backup_saves role pull saves back from the NAS after deploying the tooling.
+# It uses --ignore-existing, so it never clobbers a save already on the box.
+dg_restore_saves_on_setup: false
+
+dg_save_sets:
+  # ---- Emulators (RetroArch + standalone) ----
+  - { name: retroarch-saves,      src: ".config/retroarch/saves" }
+  - { name: retroarch-states,     src: ".config/retroarch/states" }
+  - { name: pcsx2-memcards,       src: ".config/PCSX2/memcards" }
+  - { name: pcsx2-states,         src: ".config/PCSX2/sstates" }
+  - { name: duckstation-memcards, src: ".config/duckstation/memcards" }
+  - { name: duckstation-states,   src: ".config/duckstation/savestates" }
+  - { name: dolphin-gc,           src: ".local/share/dolphin-emu/GC" }
+  - { name: dolphin-wii,          src: ".local/share/dolphin-emu/Wii" }
+  - { name: dolphin-states,       src: ".local/share/dolphin-emu/StateSaves" }
+  - { name: flycast-vmu,          src: ".config/flycast/data" }
+  # xbased (original Xbox, replaced xemu 2026-12-15): save partitions, console
+  # EEPROM/HD signing key, memory units, states, per-game settings, and library
+  # metadata (excludes shader_cache/, covers/, and scratch Partition3..5).
+  - { name: xbased,               src: [".local/share/xbased/hdd/Partition1",
+                                        ".local/share/xbased/hdd/Partition2",
+                                        "file:.local/share/xbased/hdd/eeprom.bin",
+                                        "file:.local/share/xbased/hdd/eeprom.sync",
+                                        ".local/share/xbased/mu",
+                                        ".local/share/xbased/states",
+                                        ".local/share/xbased/settings",
+                                        "file:.local/share/xbased/xbased.ini",
+                                        "file:.local/share/xbased/playtime.txt"] }
+  # xemu retired 2026-12-15 in favor of xbased; kept registered so historical
+  # xemu saves/EEPROM stay backed up and available to xbased's Memory -> Y importer.
+  - { name: xemu,                 src: ".local/share/xemu" }
+  # Ymir (Sega Saturn, replaced RetroArch Beetle Saturn 2026-12-16): per-game
+  # internal & external backup RAM images, save states, SMPC/shared internal
+  # NVRAM state, and Ymir.toml (excludes ROM symlinks, dumps/, screenshots/).
+  - { name: ymir,                 src: [".local/share/ymir/backup",
+                                        ".local/share/ymir/savestates",
+                                        ".local/share/ymir/state",
+                                        "file:.local/share/ymir/Ymir.toml"] }
+  - { name: rpcs3-hdd0-home,      src: ".config/rpcs3/dev_hdd0/home" }
+  - { name: ppsspp-savedata,      src: ".config/ppsspp/PSP/SAVEDATA" }
+  - { name: ppsspp-states,        src: ".config/ppsspp/PSP/PPSSPP_STATE" }
+  - { name: azahar-sdmc,          src: ".local/share/azahar-emu/sdmc" }
+  - { name: azahar-nand,          src: ".local/share/azahar-emu/nand" }
+  - { name: melonds,              src: ".config/melonDS" }
+  - { name: eden-saves,           src: ".local/share/eden/nand/user/save" }
+  - { name: lichii-saves,         src: "tools/lichii/profile/data/eden/nand/user/save" }
+  - { name: lichii-system-save,   src: "tools/lichii/profile/data/eden/nand/system/save" }
+  - { name: cemu,                 src: ".local/share/Cemu" }
+  - { name: shadps4-savedata,     src: ".local/share/shadPS4/home" }   # per-user <uid>/savedata lives under home/
+  # Supermodel (Model 3) moved to the pinned release tree on 2026-11-18; the
+  # pre-0.4 ~/.supermodel NVRAM is migrated once into this location.
+  - { name: supermodel-nvram,     src: ["tools/supermodel/NVRAM", "tools/supermodel/Saves"] }
+  - { name: dolphin-gba-saves,    src: ".local/share/dolphin-emu/GBA/Saves" }
+  - { name: rpcs3-savedata,       src: ".config/rpcs3/dev_hdd0/savedata" }
+  # KytyPS5-GT7 parked 2026-12-10 (docs/kyty-gt7.md); keep existing PPSA01317 save backed up.
+  - { name: kytyps5-savedata,     src: "tools/kytyps5/user/_SaveData" }
+  - { name: code-veronica-recomp, src: "tools/code-veronica-recomp/user/gamedata" }
+  - { name: eden-system-save,     src: ".local/share/eden/nand/system/save" }
+  - { name: model1-nvram,         src: ".local/share/mame-model1" }
+  - { name: mame-neogeo-nvram,    src: ".mame/nvram/neogeo" }
+  - { name: mame-neocd-nvram,     src: ".mame/nvram/neocdz" }
+  # Xenia: whole content tree (per-title 00000001 = savegames, plus installed
+  # TUs/DLC; the big FM DLC entries are symlinks and stay symlinks under -a).
+  - { name: xenia-content,        src: "tools/xenia-manager/current/Emulators/Xenia Canary/content" }
+
+  # ---- Native PC ports / recomps / decomps ----
+  - { name: soh-save,             src: "tools/ship-of-harkinian/current/Save" }
+  - { name: lighthouse-save,      src: "tools/lighthouse/current/Save" }
+  - { name: 2ship-save,           src: "tools/2ship2harkinian/current/Save" }
+  - { name: starfox64-recomp,     src: ".config/Starfox64Recompiled/saves" }  # Star Fox 64 Recompiled EEPROM saves (N64Recomp app folder; ROM/install re-derived on rebuild)
+  - { name: spaghettikart-save,   src: ["file:tools/spaghettikart/current/default.sav",
+                                        "file:tools/spaghettikart/current/controllerPak_header.sav"] }
+  - { name: dk64-recomp,          src: ".config/DK64Recompiled" }
+  - { name: project-midas,       src: ".local/share/ProjectMidas" }
+  - { name: hl360-fm4,           src: ".local/share/hl360-fm4" }
+  - { name: outrunners,           src: ["file:.local/share/OutRunners/outrunners.eeprom",
+                                        "file:.local/share/OutRunners/outrunners.bookkeeping",
+                                        "file:.local/share/OutRunners/orunners.eeprom",
+                                        "file:.local/share/OutRunners/orunners.bookkeeping",
+                                        "file:.local/share/OutRunners/controls.ini",
+                                        "file:.local/share/OutRunners/outrunners.ini",
+                                        "file:.local/share/OutRunners/ghost_0.bin",
+                                        "file:.local/share/OutRunners/ghost_1.bin",
+                                        "file:.local/share/OutRunners/ghost_2.bin",
+                                        "file:.local/share/OutRunners/ghost_3.bin",
+                                        "file:.local/share/OutRunners/ghost_4.bin",
+                                        "file:.local/share/OutRunners/ghost_5.bin",
+                                        "file:.local/share/OutRunners/ghost_6.bin",
+                                        "file:.local/share/OutRunners/ghost_7.bin",
+                                        "file:.local/share/OutRunners/ghost_8.bin",
+                                        "file:.local/share/OutRunners/ghost_9.bin",
+                                        "file:.local/share/OutRunners/gamecontrollerdb.txt",
+                                        "file:.local/share/OutRunners/wheel_devices.txt"] }
+  - { name: gravity-rush,        src: ".local/share/gravity-rush" }
+  - { name: doa2u-re,            src: ["tools/doa2u/current/private/play-disc/.recomp-storage/partition1",
+                                        "tools/doa2u/current/private/play-disc/.recomp-storage/save-undo-v1"] }  # Xbox UDATA/TDATA saves + undo state (current -> release)
+  - { name: gt3-pc-enhanced,      src: "tools/gt3-pc-enhanced/bin/saves" }
+  - { name: gt2-pc-port,          src: [".local/share/gt2-pc/saves",
+                                        ".local/share/gt2-pc/cards"] }
+  - { name: unleashed-recomp,     src: ".config/UnleashedRecomp" }
+  - { name: perfectdark,          src: ".local/share/perfectdark" }
+  - { name: dude-config,          src: ".config/dude" }
+  - { name: dude-data,            src: ".local/share/dude" }
+  - { name: prboom-config,        src: ".config/prboom-plus-rt" }
+  - { name: prboom-data,          src: ".local/share/prboom-plus-rt" }
+  - { name: banjo-recompiled,     src: ".config/BanjoRecompiled" }   # legacy BanjoRecomp saves (pre-Lighthouse)
+
+  # SoulCalibur (Voldorium): the VMU memory card + settings
+  - { name: voldorium,            src: ["file:Games/voldorium/vmu_a1.bin",
+                                       "file:Games/voldorium/voldorium.ini"] }
+
+  # Virtua Racing Deluxe Enhanced: settings + the single save state
+  - { name: vrdeluxe,             src: ["file:Games/vrdeluxe/vrde.ini",
+                                       "file:Games/vrdeluxe/vrde.mds"] }
+
+  # Original-Xbox recompilations: emulated hard disks
+  - { name: pgr2-recomp,          src: ["Games/pgr2/hdd/E/UDATA",
+                                       "file:Games/pgr2/pgr2.toml"] }
+
+  # REA launchers (2026-11-01): their own prefixes/state keep saves and settings
+  - { name: rea-dirt,             src: [".local/share/dirt-launcher/prefix/drive_c/users/{{ ansible_facts.user_id }}/Documents/Codemasters/DiRT",
+                                       "file:.local/share/dirt-launcher/prefix/drive_c/users/{{ ansible_facts.user_id }}/AppData/Local/DiRTLauncher/launcher.cfg"] }
+  - { name: rea-colin-mcrae-3,    src: [".local/share/cmr3-launcher/prefix/drive_c/users/{{ ansible_facts.user_id }}/Saved Games/Colin McRae Rally 3",
+                                       "file:.local/share/cmr3-launcher/prefix/drive_c/users/{{ ansible_facts.user_id }}/AppData/Local/CMR3Launcher/launcher.cfg"] }
+  - { name: rea-screamer,         src: [".local/share/screamer-launcher/saves",
+                                       "file:.config/screamer-launcher/launcher.cfg"] }
+  - { name: rea-outrun-2006,      src: [".local/share/or-launcher/prefix/drive_c/users/{{ ansible_facts.user_id }}/Saved Games/OutRun 2006",
+                                       "file:.local/share/or-launcher/prefix/drive_c/users/{{ ansible_facts.user_id }}/AppData/Local/OutRunLauncher/launcher.cfg",
+                                       "file:.local/share/or-launcher/prefix/drive_c/users/{{ ansible_facts.user_id }}/AppData/Local/OutRunLauncher/rea_wheel.ini"] }
+  - { name: rea-sega-rally-revo,  src: [".local/share/srr-launcher/prefix/drive_c/users/{{ ansible_facts.user_id }}/Documents/SEGA Rally/Saved Games",
+                                       "file:.local/share/srr-launcher/prefix/drive_c/users/{{ ansible_facts.user_id }}/AppData/Local/SRRLauncher/launcher.cfg"] }
+  # CMR04 writes loose save/settings files inside the launcher's private runtime
+  # copy (CMR4/); back up those persistent names, not the ~1 GB game copy.
+  - { name: rea-colin-mcrae-4,    src: ["file:.local/share/cmr4-launcher/prefix/drive_c/users/{{ ansible_facts.user_id }}/AppData/Local/CMR4Launcher/CMR4/OPTIONS",
+                                       "file:.local/share/cmr4-launcher/prefix/drive_c/users/{{ ansible_facts.user_id }}/AppData/Local/CMR4Launcher/CMR4/CHAMPIONSHIP_SLOT_1",
+                                       "file:.local/share/cmr4-launcher/prefix/drive_c/users/{{ ansible_facts.user_id }}/AppData/Local/CMR4Launcher/CMR4/BESTTIMES_GHOSTS",
+                                       "file:.local/share/cmr4-launcher/prefix/drive_c/users/{{ ansible_facts.user_id }}/AppData/Local/CMR4Launcher/launcher.cfg"] }
+  # CMR2005 keeps the saves in their own folder in the prefix, outside the game
+  # and the private copy; back up that folder plus the launcher.cfg (not the
+  # ~3.6 GB unpacked game copy, which rebuilds from the GOG source on first run).
+  - { name: rea-colin-mcrae-2005, src: [".local/share/cmr2005-launcher/prefix/drive_c/users/{{ ansible_facts.user_id }}/AppData/Local/CMR2005Launcher/saves",
+                                       "file:.local/share/cmr2005-launcher/prefix/drive_c/users/{{ ansible_facts.user_id }}/AppData/Local/CMR2005Launcher/launcher.cfg"] }
+  # DiRT Rally is a native Linux game (no Wine prefix): the Feral port keeps its
+  # settings in feral-interactive/, and this pre-activated copy keeps the career
+  # /profile saves in the Steam-emu's remote folder. Back up both plus the
+  # launcher.cfg (not the ~43 GB private copy, which rebuilds from the source).
+  - { name: rea-dirt-rally,       src: [".local/share/Steam/ACTiVATED/310560/remote",
+                                       ".local/share/feral-interactive/DiRT Rally",
+                                       "file:.config/dirtrally-launcher/launcher.cfg"] }
+
+  # ---- 2026-10-28 save-path audit of every installed GitHub port ----
+  # Recomps/ports that keep saves in a per-game config or user-data dir.
+  # Dusk and Fukami are cut down to their memory cards: their user roots also
+  # hold 6 GB / 461 MB of re-derivable texture and disc data.
+  - { name: banjotooie-recomp,   src: ".config/banjotooie-recomp/saves" }
+  - { name: cbfd-recomp,         src: ".config/ConkerRecompiled/saves" }
+  - { name: dkr-recomp,          src: [".config/dkr-port/saves", "file:.config/dkr-port/controller-pak-1.mpk"] }
+  - { name: dusk-twilight,       src: ".local/share/TwilitRealm/Dusklight/USA" }
+  - { name: fzero-glinux,        src: ".local/share/fzero-glinux/GC" }
+  - { name: gow3-pc,             src: ".local/share/gow3/user/savedata" }   # retired SpartanPort saves, kept as GOW3rehooked import source (revert_guard preserves registered paths)
+  - { name: gow3-rehooked,       src: "tools/gow3-rehooked/game/_rehooked_/saves" }
+  - { name: sotc-pc,             src: ["tools/sotc-pc/user/savedata", "tools/sotc-pc/user/trophies"] }
+  - { name: dekui,               src: "tools/dekui/dekui/user/nand" }
+  - { name: driveclub-recomp,    src: "tools/driveclub-recomp/data/user" }
+  - { name: fh1-reimagined,      src: [".local/share/forza/B13EBABEBABEBABE",
+                                        ".local/share/forza/save-backups",
+                                        "file:.local/share/forza/live_identity.txt"] }
+  - { name: ttt2-pc,             src: ["tools/ttt2-pc/.compatdata/pfx/drive_c/users/steamuser/AppData/Local/TTT2Recomp/saves",
+                                        "file:tools/ttt2-pc/.compatdata/pfx/drive_c/users/steamuser/AppData/Local/TTT2Recomp/settings.ini",
+                                        "file:tools/ttt2-pc/.compatdata/pfx/drive_c/users/steamuser/AppData/Local/TTT2Recomp/servers.ini",
+                                        "file:tools/ttt2-pc/.compatdata/pfx/drive_c/users/steamuser/AppData/Local/TTT2Recomp/community/known_servers.txt"] }
+  - { name: xerenge,             src: "{{ ansible_facts.env.HOME }}/.local/share/burnout/B13EBABEBABEBABE" }
+  - { name: overstrike,          src: ["tools/overstrike/msmm/Profiles", "tools/overstrike/msmr/Profiles"] }
+  - { name: project-r,           src: ".config/ProjectR" }
+  - { name: doom64-rt,           src: ".config/doom64-rt" }
+  - { name: dkc-recomp,          src: ["tools/dkc1-src/build/linux/saves", "tools/dkc2-src/build/linux/saves", "tools/dkc3-src/build/linux/saves"] }
+  # These two run natively on the host (no distrobox), so their saves are in the
+  # HOST home — absolute manifest paths, which backup-saves now supports.
+  - { name: fukami,              src: ["{{ ansible_facts.env.HOME }}/.local/share/Fukami/mc",
+                                       "file:{{ ansible_facts.env.HOME }}/.local/share/Fukami/fukami.ini"] }
+  - { name: takedawn,            src: "{{ ansible_facts.env.HOME }}/.local/share/takedawn" }
+
+  # Native fan games / source ports
+  - { name: g-diffuser,          src: "Games/g-diffuser/saves" }
+  - { name: moon-facility,       src: "Games/moon-facility/Sonic and The Moon Facility (Final 2)/Data" }
+  - { name: smb-remastered,      src: "Games/smb-remastered/config" }
+  - { name: sonic-p06-saves,     src: "Games/sonic-p06/SaveFiles" }
+  - { name: twine,               src: "Games/twine/data/saves" }
+  - { name: sotn-recomp,         src: ["file:Games/sotn-recomp/carda.sav", "file:Games/sotn-recomp/cardb.sav"] }
+  - { name: render96ex,          src: ".local/share/sm64ex" }
+  - { name: pilotwings-recomp,   src: ".local/share/Pilotwings64Recomp/saves" }
+  - { name: project-reignition,  src: ".local/share/godot/app_userdata/Sonic and the Secret Rings Remake" }
+  - { name: starfox-enhanced,    src: "file:tools/starfox-enhanced/game/starfox-ex.srm" }
+  - { name: opencmr2,            src: ".local/share/OpenCMR2" }
+  - { name: rea-colin-mcrae,     src: ["Games/rea-colin-mcrae/saves",
+                                       "file:Games/rea-colin-mcrae/previous-cmRally.cfg",
+                                       "file:wineprefixes/rea-colin-mcrae/drive_c/users/{{ ansible_facts['user_id'] }}/AppData/Local/CMRLauncher/launcher.cfg"] }
+  # Native Rust reconstruction: back up only the save/ directory (cmRally.cfg,
+  # modern.cfg, championship slots), not the imported runtime-data or HD pack.
+  - { name: rea-colin-mcrae-recomp, src: "tools/rea-colin-mcrae-recomp/runtime-data/installed-eu-derived-assets-v2/save" }
+  # Daytona USA (Xbox 360 / XBLA) ReXGlue recomp: back up save/ and daytona.ini,
+  # not the extracted XBLA assets/ or shader cache/.
+  - { name: daytona-recomp,         src: ["tools/daytona-recomp/save",
+                                          "file:tools/daytona-recomp/daytona.ini"] }
+  # Gran Turismo 6 (PS3 BCES01893) ps3recomp: back up savedata and F2 menu settings,
+  # not the ~14 GB extracted 1.22 updates or RSX shader cache.
+  - { name: gt6-recomp,             src: ["tools/gt6-recomp/game/dev_hdd0/home/00000001/savedata",
+                                          "file:tools/gt6-recomp/GT6Menu.settings.json"] }
+  # R4 Remix (Ridge Racer Type 4 PC port): back up Documents/R4R (save.bin + settings).
+  - { name: r4-remix,               src: "compatdata/r4-remix/pfx/drive_c/users/steamuser/Documents/R4R" }
+  # Project Gotham Racing 4 (PGR4 2026 recomp): back up Documents/pgr4 saves + pgr4.toml.
+  - { name: pgr4-recomp,            src: ["compatdata/pgr4-recomp/pfx/drive_c/users/steamuser/Documents/pgr4",
+                                          "file:tools/pgr4-recomp/pgr4.toml"] }
+  # Forza Motorsport 4 Static Recomp (i2kiselev): back up launcher profiles (saves) only,
+  # not the compiled toolchain, shader cache, or extracted discs in data/.
+  - { name: fm4-static-recomp,      src: "tools/fm4-static-recomp/data/profiles" }
+  # Kid Icarus: Uprising Recompiled: 3DS save archive (user/savedata/0004000000030100),
+  # save states, and settings.toml (excludes AOT/Vulkan caches and ROM symlink).
+  - { name: uprising-recomp,        src: ["tools/uprising-recomp/data/user",
+                                          "tools/uprising-recomp/data/states",
+                                          "file:tools/uprising-recomp/data/settings.toml"] }
+  # Super Mario Bros. 35 (bros35-ai): Switch save folder, offline Coin Ranking,
+  # and bros35.ini (excludes extracted exefs/romfs and Vulkan shader caches).
+  - { name: bros35-ai,              src: ["tools/bros35-ai/data/save",
+                                          "file:tools/bros35-ai/data/ranking.txt",
+                                          "file:tools/bros35-ai/data/bros35.ini"] }
+  # Forza Motorsport 3 ReGPU: XUID-signed player profiles and settings.ini
+  # (excludes 6.8 GB Disc 1 game/, 3.4 GB Disc 2 user/dlc/, and shader caches).
+  - { name: fm3-regpu,              src: ["tools/fm3-regpu/user/profiles",
+                                          "file:tools/fm3-regpu/user/settings.ini"] }
+  # Forza Motorsport 2 Recompiled (Alexbeav): ReXGlue player profile database,
+  # Xbox 360 title saves (B13EBABEBABEBABE/4D5307EA/00000001), and fm2.toml
+  # (excludes 7 GB extracted game/, ~200 MB user/0000000000000000 DLC, and user/cache* shaders).
+  - { name: fm2-recomp,             src: ["tools/fm2-recomp/user/profiles/B13EBABEBABEBABE",
+                                          "tools/fm2-recomp/user/B13EBABEBABEBABE",
+                                          "file:tools/fm2-recomp/app/fm2.toml"] }
+  # Sega Rally Championship & Plus Saturn Recompiled (devMiyax): portable Saturn
+  # backup RAM (bup/, shared across both editions) and per-edition INI settings;
+  # OS/version-specific save states (state-sr/, state-src/) are intentionally excluded.
+  - { name: sega-rally-recomp,      src: ["tools/sega-rally-recomp/game/bup",
+                                          "file:tools/sega-rally-recomp/game/sr-recompile.ini",
+                                          "file:tools/sega-rally-recomp/game/src-recompile.ini"] }
+  # Sega Rally Championship 1995 Model 2 arcade decomp (Wanszai, Wine): saves,
+  # Time Attack ghosts, NVRAM progress and the user's custom MP3 soundtrack are
+  # written at runtime under the work dir (and protected from revert_guard).
+  - { name: sega-rally-hd,          src: ["tools/sega-rally/sega-rally/saves",
+                                          "tools/sega-rally/sega-rally/ghosts",
+                                          "tools/sega-rally/sega-rally/nvram",
+                                          "tools/sega-rally/sega-rally/soundtrack"] }
+  # MidV Recomp (Cruis'n USA/World/Exotica, Off Road Challenge; Endprodukt, Wine):
+  # per-game CMOS saves in nvram/ and the shared settings midvunit.ini. ROM zips
+  # under roms/ are NAS symlinks (not backed up); texture dumps are excluded.
+  - { name: midv-recomp,            src: ["tools/midv-recomp/game/nvram",
+                                          "file:tools/midv-recomp/game/midvunit.ini"] }
+  # Country-Box (native DKC Returns HD / Tropical Freeze recomp): the per-game
+  # profile/ holds the committed game save, save states and mp4.ini settings;
+  # the rest of data/games/<id>/ (obj, shader/pipeline caches, gen) regenerates.
+  - { name: country-box,            src: ["tools/country-box/data/games/dkcrhd/profile",
+                                          "tools/country-box/data/games/dkctf/profile"] }
+  # Super Mario Galaxy (Nebula v2 native Linux portable): saves & settings live in data/.
+  - { name: nebula-galaxy,          src: "tools/nebula/native/data" }
+  # Super Mario Galaxy 2 (Starship native Linux Vulkan recomp): Wii NAND saves + settings.toml
+  # (excludes extracted disc, compiled Rust target/ crates, hd/ texture packs, and texture-dump/).
+  - { name: smg2-starship,          src: ["tools/smg2-starship/nand",
+                                          "file:.config/sb4-recomp/settings.toml"] }
+  # Super Mario 3D Land (3DNewLand native Linux Vulkan recomp): GameData.bin save, import
+  # backups, save states, and settings.ini (excludes AOT module, Zig kit, 4K textures, logs).
+  - { name: 3dnewland,              src: ["tools/3dnewland/user/native-save",
+                                          "tools/3dnewland/user/nl/save-backups",
+                                          "tools/3dnewland/user/states",
+                                          "file:tools/3dnewland/user/nl/settings.ini"] }
+  # Metroid: Samus Returns (msr2ds native Linux Vulkan recomp): profile0-2 .bmssv saves,
+  # pre-import save-backups, quick-save state, and settings.ini (excludes AOT module, textures, logs).
+  - { name: msr2ds,                 src: ["tools/msr2ds/user/native-save",
+                                          "tools/msr2ds/user/msr/save-backups",
+                                          "tools/msr2ds/user/states",
+                                          "file:tools/msr2ds/user/msr/settings.ini"] }
+  # KI Ultimate (Killer Instinct 1 & 2 WebGL2 crossover recomp): dedicated Chromium profile
+  # Local Storage (arcade/meta profiles, Vault unlocks, Rift Shards, controls, settings) and
+  # IndexedDB (saved replays, custom themes), excluding browser caches and rebuilt ki-arcade/.
+  - { name: ki-ultimate,            src: ["tools/ki-ultimate/browser-profile/Default/Local Storage",
+                                          "tools/ki-ultimate/browser-profile/Default/IndexedDB"] }
+  # Mortal Kombat Recomp (MK, MK II, MK3, UMK3 native Linux static recompilation):
+  # per-game CMOS NVRAM (saves/*.nv, including unlocked Smoke/Mileena/Ermac/Classic Sub-Zero),
+  # mk_recomp.ini settings/controls, and discovered runtime jump-target *.miss logs
+  # (excludes recomp/*.so modules which rebuild from the symlinked MAME ROMs).
+  - { name: mk-recomp,              src: ["tools/mk-recomp/MKRecomp/saves",
+                                          "file:tools/mk-recomp/MKRecomp/mk_recomp.ini",
+                                          "file:tools/mk-recomp/MKRecomp/recomp/mk.miss",
+                                          "file:tools/mk-recomp/MKRecomp/recomp/mk2.miss",
+                                          "file:tools/mk-recomp/MKRecomp/recomp/mk3.miss",
+                                          "file:tools/mk-recomp/MKRecomp/recomp/umk3.miss"] }
+  # Final Fantasy XIII Trilogy (ArmyOfOne + NovaFix under Proton): Save Anywhere's
+  # save-locations/*.where field coordinates + story-area state (never synced by
+  # Steam Cloud) and local Proton prefix SquareEnix save folders across XIII,
+  # XIII-2, and Lightning Returns.
+  - { name: ff13-trilogy,           src: ["{{ dg_ff13_aoo_steam_common_dir }}/FINAL FANTASY XIII/white_data/prog/win/bin/addons/xiii-save-anywhere/save-locations",
+                                          "{{ dg_ff13_aoo_steam_compatdata_dir }}/292120/pfx/drive_c/users/steamuser/AppData/Local/SquareEnix/FinalFantasyXIII/save",
+                                          "{{ dg_ff13_aoo_steam_compatdata_dir }}/292140/pfx/drive_c/users/steamuser/AppData/Local/SquareEnix/FinalFantasyXIII-2/save",
+                                          "{{ dg_ff13_aoo_steam_compatdata_dir }}/345350/pfx/drive_c/users/steamuser/AppData/Local/SquareEnix/LightningReturnsFinalFantasyXIII"] }
+  # Metal Gear Solid: The Twin Snakes Recomp (host AppImage): saves, states, settings, input.
+  - { name: mgs-snakes,             src: ["{{ ansible_facts.env.HOME }}/.local/share/Twin Snakes Recomp/saves",
+                                          "{{ ansible_facts.env.HOME }}/.local/share/Twin Snakes Recomp/states",
+                                          "file:{{ ansible_facts.env.HOME }}/.local/share/Twin Snakes Recomp/settings.ini",
+                                          "file:{{ ansible_facts.env.HOME }}/.local/share/Twin Snakes Recomp/input.json"] }
+  # TriAevum — Echoes of Time (OoT 3D native Linux AppImage): saves and config only.
+  - { name: triaevum,               src: ["{{ ansible_facts.env.HOME }}/.local/share/TriAevum/data/savedata",
+                                          "{{ ansible_facts.env.HOME }}/.local/share/TriAevum/data/config"] }
+  - { name: sega-rally-2,        src: ["file:Games/pc-racing/sega-rally-2/SR2_SAVE.DAT",
+                                        "file:Games/pc-racing/sega-rally-2/SR2.CFG",
+                                        "file:Games/pc-racing/sega-rally-2/SR2.DSP"] }
+  - { name: scud-race,           src: ["file:Games/scud-race/scudrace.nv",
+                                        "file:Games/scud-race/scudrace.ini",
+                                        "file:Games/scud-race/online.ini"] }
+  - { name: daytona2,            src: ["file:Games/daytona2/daytona2.nv",
+                                        "file:Games/daytona2/daytona2.ini",
+                                        "file:Games/daytona2/online.ini"] }
+  - { name: nightfire-recomp,    src: ["Games/nightfire/NightFire/play/hdd/E/UDATA/45410026",
+                                        "file:Games/nightfire/NightFire/play/settings.toml"] }
+  - { name: pgr1-recomp,         src: ["Games/pgr1/PGR1/play/hdd/E/UDATA/4d530003",
+                                        "file:Games/pgr1/PGR1/play/hdd/display.bin",
+                                        "file:Games/pgr1/PGR1/play/achievements.toml",
+                                        "file:Games/pgr1/PGR1/play/pgr1.toml"] }
+  - { name: opensc2k,            src: ".local/share/godot/app_userdata/OpenSC2K/cities" }
+  - { name: sonicxg,             src: ".config/Sonic_XG" }
+  - { name: sonic-classic,       src: ["file:Games/sonic-classic/S_Classic1Rev03_FULL/ringdata.sav",
+                                       "Games/sonic-classic/S_Classic1Rev03_FULL/Ghosts"] }
+  - { name: sonic-dimensions,    src: "file:Games/sonic-dimensions/Sonic Dimensions/SaveData.sav" }
+  - { name: sonic2-2013,         src: ["file:Games/sonic2-2013/SData.bin", "file:Games/sonic2-2013/UData.bin"] }
+  - { name: cannonball,          src: ["file:Games/cannonball/highscores.xml", "file:Games/cannonball/play_stats.xml",
+                                       "file:Games/cannonball/config.xml"] }
+
+  # ---- Native fan games / remakes ----
+  - { name: sonic3air,            src: ".local/share/Sonic3AIR" }
+  # .local/share/StarFoxEnhanced was the Wine-era location and holds only a
+  # stale runtime.lock; the native port saves beside its executable (listed
+  # in the 2026-10-28 block below).
+  - { name: smw-remastered,       src: ".local/share/SuperMarioWorldRemastered" }
+  - { name: super-metroid-rebirth, src: "tools/super-metroid-rebirth/game/userdata" }
+  - { name: sorr-save,            src: "tools/sorr/game/savegame" }
+  - { name: midnightclub-la,      src: "tools/midnightclubla/midnightclubla/user-data" }
+  - { name: roadrash64-recomp,    src: ".config/RoadRash64Recompiled" }
+  # Jet2 (JSRF port): JSRF_SAVE dir holds save games, player-drawn graffiti and
+  # user settings. cache/ (regenerated disc cache) and mods/ (user-supplied
+  # content they keep elsewhere) are intentionally left out.
+  - { name: jet2,                 src: ["tools/jet2/state/save",
+                                        "tools/jet2/state/graffiti",
+                                        "file:tools/jet2/state/jsrf.ini"] }
+  # Import Tuner Challenge: the port writes the game-progress save (TXR_DATA_1)
+  # and each saved replay (rep_*, *.title) into saves/ beside the binary. logs/,
+  # cache/ and the stock itc.toml there are not save data.
+  - { name: itc-recomp,           src: "tools/itc/app/saves" }
+  # Zebes (Metroid Prime Trilogy recomp): the game writes its save to an
+  # in-memory NAND flushed to disk under data/nand (title 00010000/52334d45).
+  - { name: zebes,                src: "tools/zebes/data/nand" }
+  # Daytona USA 2 Web: the cabinet NVRAM/EEPROM in the browser profile. The
+  # rest of that profile is Chromium's own component cache, not save data.
+  - { name: daytona2-web,        src: [".local/share/daytona2-web/profile/Default/IndexedDB",
+                                        ".local/share/daytona2-web/profile/Default/Local Storage"] }
+  - { name: redline-recomp,      src: ["tools/redline/hdd/Partition1/UDATA",
+                                        "file:tools/redline/build/recomp.ini"] }  # Forza saves + Redline settings
+  - { name: rea-sega,            src: ["file:.local/share/rea-sega/launcher.cfg",
+                                        "file:.local/share/rea-sega/controls.cfg",
+                                        "file:.local/share/rea-sega/wheel.ini",
+                                        ".local/share/rea-sega/saves",
+                                        ".local/share/rea-sega/settings",
+                                        ".local/share/rea-sega/runtimes"] }  # library/BIOS config, per-game settings and saves (Wine prefix excluded)
+  - { name: rea-nintendo,        src: ["file:.local/share/rea-nintendo/launcher.cfg",
+                                        "file:.local/share/rea-nintendo/controls.cfg",
+                                        "file:.local/share/rea-nintendo/wheel.ini",
+                                        ".local/share/rea-nintendo/saves",
+                                        ".local/share/rea-nintendo/settings",
+                                        ".local/share/rea-nintendo/runtimes"] }  # library config, per-game settings and saves (Wine prefix excluded)
+  - { name: mvc2,                src: ["file:tools/mvc2/mvc2.cfg",
+                                        "file:tools/mvc2/eeprom.bin",
+                                        "file:tools/mvc2/backup.bin",
+                                        "file:tools/mvc2/vmu_save_A1.bin"] }  # settings, NAOMI EEPROM/bookkeeping and Dreamcast VMU
+  - { name: rea-wangan,          src: ["file:.local/share/rea-wangan/launcher.cfg",
+                                        "file:.local/share/rea-wangan/controls.cfg",
+                                        "file:.local/share/rea-wangan/wheel.ini",
+                                        ".local/share/rea-wangan/saves",
+                                        ".local/share/rea-wangan/settings",
+                                        ".local/share/rea-wangan/runtimes"] }  # library config, per-game settings and saves (Wine prefix excluded)
+  - { name: rea-initiald,        src: ["file:.local/share/rea-initiald/launcher.cfg",
+                                        "file:.local/share/rea-initiald/controls.cfg",
+                                        "file:.local/share/rea-initiald/wheel.ini",
+                                        ".local/share/rea-initiald/saves",
+                                        ".local/share/rea-initiald/settings",
+                                        ".local/share/rea-initiald/runtimes"] }  # library config, per-game settings and saves (WAL prefix excluded)
+  - { name: rondo-recomp,         src: "tools/rondo-recomp/user" }  # settings.ini, BRAM saves and save states (portable user folder)
+  - { name: super-hang-on-ultimate, src: ["file:tools/super-hang-on-ultimate/shangon.ini",
+                                        "file:tools/super-hang-on-ultimate/shangon.nv",
+                                        "file:tools/super-hang-on-ultimate/shangon_original.sav",
+                                        "file:tools/super-hang-on-ultimate/shangon_original_md.sav"] }  # settings, arcade EEPROM/high scores and Original Mode saves
+  - { name: fzero-recomp,         src: ["tools/fzero-snes-recomp/saves",
+                                        "file:tools/fzero-snes-recomp/config.ini",
+                                        "file:tools/fzero-snes-recomp/fzero-video.ini"] }  # SRAM + save states + display/mod settings (native build)
+  - { name: sonic-fallen-star,    src: "Games/sonic-fallen-star/Sonic and the Fallen Star (V1.1.1 Edit 4)/Data" }  # Clickteam Fusion saves live next to the exe (re-extracted on rebuild)
+  - { name: sm64ds-port,          src: "Games/sm64ds-port/save" }          # SM64 DS port cartridge save + save states (re-extracted gamedir on rebuild)
+  - { name: wwhd-recomp,          src: "tools/wwhd-recomp/data/save" }     # Wind Waker HD recomp saves + Picto Box pics (game rebuilt from dump on rebuild)
+  - { name: mp4-recomp,           src: [".local/share/MetroidPrime4Recomp/Metroid Prime 4 Beyond_data/save",
+                                        "file:.local/share/MetroidPrime4Recomp/Metroid Prime 4 Beyond.ini"] }  # MP4 Beyond recomp saves + settings (game rebuilt from dump on rebuild)
+  # Virtua Fighter recomp runs portable: EEPROM, NVRAM, ranking names, settings,
+  # and looks sit beside the executable, not in a data/ subdir.
+  - { name: vf1-recomp,           src: ["file:tools/vf1-recomp/VirtuaFighter/eeprom.sav",
+                                        "file:tools/vf1-recomp/VirtuaFighter/nvram.sav",
+                                        "file:tools/vf1-recomp/VirtuaFighter/ranking_names.txt",
+                                        "file:tools/vf1-recomp/VirtuaFighter/settings.ini",
+                                        "file:tools/vf1-recomp/VirtuaFighter/looks.ini"] }
+  - { name: vf3-recomp,           src: "{{ dg_vf3_data_rel }}" }  # VF3 settings, EEPROM, rankings, screenshots and logs; separate from release files
+  - { name: vf4-recomp,           src: ["tools/vf4-recomp/VirtuaFighter4/vf4",
+                                        "tools/vf4-recomp/VirtuaFighter4/vf4cart",
+                                        "tools/vf4-recomp/VirtuaFighter4/vf4evo",
+                                        "tools/vf4-recomp/VirtuaFighter4/vf4evoct",
+                                        "tools/vf4-recomp/VirtuaFighter4/vf4tuned",
+                                        "file:tools/vf4-recomp/VirtuaFighter4/settings.ini",
+                                        "file:tools/vf4-recomp/VirtuaFighter4/looks.ini",
+                                        "file:tools/vf4-recomp/VirtuaFighter4/unlocks.ini"] }  # VF4 Recomp portable saves/settings/cards/unlocks; MAME sets in roms/ are NAS symlinks
+
+  # Sega Rally 2 Native: the port's EEPROM and settings
+  - { name: sega-rally-2-native,  src: "Games/sega-rally-2-native/save" }
+
+  # Rad Mobile (REA launcher): settings.ini, wheel.ini and MAME's nvram EEPROM
+  - { name: rea-rad-mobile,       src: ".local/share/rea-rad-mobile" }
+
+  # Sonic Momentum (GameMaker fangame): the .sav slots it may write beside the
+  # exe, plus the sandboxed %LOCALAPPDATA% folder GameMaker uses when present.
+  - { name: sonic-momentum,       src: ["file:Games/sonic-momentum/SM.sav",
+                                       "file:Games/sonic-momentum/SM_SAVE.sav",
+                                       "file:Games/sonic-momentum/Momentum.sav",
+                                       "file:Games/sonic-momentum/SonicMomentumData.sav",
+                                       "file:Games/sonic-momentum/savedgame.sav",
+                                       "wineprefixes/sonic-momentum/drive_c/users/akitaonrails/AppData/Local/Sonic_Momentum_Beta"] }
+
+  # Ratchet & Clank (ReCasted): the loader's emulated PS4 user/save data
+  - { name: recasted,             src: "tools/recasted/current/recasted-linux-x86_64/user" }
+
+  # Super Mario All-Stars (Darhkfox port): battery saves (saves/smas.srm), save
+  # states, settings and achievements under the port's XDG data dir. The retired
+  # recomp under tools/smas-recomp is unlinked and has no saves.
+  - { name: smas,                 src: ".local/share/SuperMarioAllStars" }
+  - { name: ultratears,           src: "tools/ultratears/userdata" }  # UltraTears (TOTK) recomp saves + account.uid (game rebuilt from the NAS dump on rebuild)
+  - { name: soulcalibur2,         src: ".local/share/Soulcalibur II" }  # SC2 recomp settings.ini + Xbox HDD save partitions (game reads the owned disc directly, not restaged)
+  # Alex Kidd in Miracle World: 40 Year Edition (portable): settings.ini and
+  # quicksave.state only (excludes the ROM-derived alexkidd16.pack art pack).
+  - { name: akmw40,               src: ["file:tools/akmw40/AlexKidd/settings.ini",
+                                        "file:tools/akmw40/AlexKidd/quicksave.state"] }
+  # Perfect Dark Zero — PDZ Restored (Xbox 360 TU3 recomp): player saves/profiles
+  # (tools/pdz-restored/user) and hardware/mapping TOML settings
+  # (tools/pdz-restored/config), excluding 4.9 GB prepared data/ and DXIL/PSO caches.
+  - { name: pdz-restored,         src: ["tools/pdz-restored/user",
+                                        "tools/pdz-restored/config"] }
+  # Gran Turismo 5 Recomp (PS3 BCUS98114 2.11 + Master Mod native Linux recomp):
+  # profile savedata (GT5.0), save_backup.py zip snapshots, USRDIR garage/replays
+  # (db, car, replay, pace, grim2), and in-game menu settings.bat — excluding the
+  # 9.3 GB PDIPFS update data, 295 MB build-linux binary, and SPIR-V shadercache.
+  - { name: gt5-recomp,           src: ["tools/gt5-recomp/current/GT5/gamedata/dev_hdd0/home/00000001/savedata",
+                                        "tools/gt5-recomp/current/GT5/save_backups",
+                                        "tools/gt5-recomp/current/GT5/hdd0/game/{{ dg_gt5_recomp_title_id }}/USRDIR/db",
+                                        "tools/gt5-recomp/current/GT5/hdd0/game/{{ dg_gt5_recomp_title_id }}/USRDIR/car",
+                                        "tools/gt5-recomp/current/GT5/hdd0/game/{{ dg_gt5_recomp_title_id }}/USRDIR/replay",
+                                        "tools/gt5-recomp/current/GT5/hdd0/game/{{ dg_gt5_recomp_title_id }}/USRDIR/pace",
+                                        "tools/gt5-recomp/current/GT5/hdd0/game/{{ dg_gt5_recomp_title_id }}/USRDIR/grim2",
+                                        "file:tools/gt5-recomp/current/GT5/settings.bat"] }
+  # Gran Turismo Enhanced (PS1 SCUS-94194 static recompilation under GE-Proton):
+  # memory card saves (card1.mcd + Custom Race / extra-course files) and
+  # gtrecomp.ini, excluding cache/, screenshots/, HD assets, and Proton prefix.
+  - { name: gt-enhanced,          src: ["tools/gt-enhanced/data/saves",
+                                        "file:tools/gt-enhanced/data/gtrecomp.ini"] }

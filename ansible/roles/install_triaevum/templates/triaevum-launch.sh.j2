@@ -1,0 +1,26 @@
+#!/usr/bin/env sh
+# TriAevum — Echoes of Time (OoT 3D AOT recomp, native Linux AppImage).
+#   triaevum         launch the game (or Forge on first run)
+#   triaevum setup   reopen Forge (--forge) for ROM prep / mods / updates
+set -eu
+
+APP="{{ dg_triaevum_appimage }}"
+if [ ! -x "$APP" ]; then
+  printf '%s\n' "ERROR: TriAevum not installed ($APP)." >&2
+  printf '%s\n' "Run: cd {{ dg_project_root }}/ansible && ansible-playbook install-triaevum.yml" >&2
+  exit 1
+fi
+
+if [ -e /.dockerenv ]; then
+  export APPIMAGE_EXTRACT_AND_RUN=1
+fi
+export VK_ICD_FILENAMES="${VK_ICD_FILENAMES:-{{ dg_triaevum_nvidia_icd }}}"
+export __NV_PRIME_RENDER_OFFLOAD=1
+export __GLX_VENDOR_LIBRARY_NAME=nvidia
+export SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
+
+if [ "${1:-}" = "setup" ]; then
+  shift
+  exec "$APP" --forge "$@"
+fi
+exec "$APP" "$@"

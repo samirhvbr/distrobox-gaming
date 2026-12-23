@@ -1,88 +1,75 @@
-# Sega Rally 2 — Wine dead-end (removed)
+# Sega Rally 2 (original PC release)
 
-**Status: not viable under Wine on this box. The `install_pc_racing` entries and
-launchers were removed 2026-08-17.** This doc records why, so it isn't
-re-attempted from scratch.
+The opt-in `install_sega_rally_2` role installs the original English 1999 PC
+release with [sr2-patcher v0.9.2](https://github.com/pairomaniac/sr2-patcher/releases/tag/v0.9.2).
+It does not use the 25th Anniversary repack: that repack's executable fails
+the patcher's exact build check and previously crashed in Wine's renderer.
+The original-disc route was found through [issue #3](https://github.com/akitaonrails/distrobox-gaming/issues/3).
 
-The game is the *Sega Rally 2 ~ 25th Anniversary Edition* (OldNewPixel 1.9.0
-repack of the 1999 PC version, MUSASHI engine). It shipped two launchers here —
-`SEGA RALLY 2 WIDESCREEN.exe` (16:9) and `SEGA RALLY 2.EXE` (4:3 classic).
+## Assets and install
 
-## The failure
+Place the original English install ISO and play BIN/CUE in
+`{{ dg_roms_final_root }}/PC/games/Sega Rally 2 (1999 original PC discs)/`.
+The three exact names and SHA-1 hashes are pinned in
+`ansible/group_vars/all/sega_rally_2.yml`. The install ISO's European
+Pentium III executable is 1,469,952 bytes, MD5
+`51b3da97c3c73611d3516b65bb684cb5`, which the patcher recognizes.
+Override `dg_sr2_discs_dir` in `host_vars/localhost.yml` if your owned discs
+live elsewhere. The host needs `bwrap` so the downloaded patcher runs with
+the network disabled and only its staging directory writable. The role
+downloads the SHA256-pinned patcher to
+`ROMS_FINAL/PC/releases/`, checks the disc hashes, installs and patches the
+ISO, rips all 13 CD audio tracks, and publishes the complete install only
+after those steps succeed. Its temporary staging directory is removed even
+if a step fails.
 
-Both launchers fail:
+```sh
+cd ansible
+ansible-playbook install-sega-rally-2.yml
+```
 
-- **4:3** crashes on launch.
-- **Widescreen** shows the dgVoodoo splash, then hangs.
+Launch **Sega Rally 2 (Original PC)** from the menu or run
+`{{ dg_box_home }}/bin/sega-rally-2` on the host. The script enters the
+`gaming` distrobox itself. `sega-rally-2 status` checks the executable,
+soundtrack, and dedicated Wine prefix. A second playbook run should report
+`changed=0`. The role refuses to overwrite an unmarked game directory, and
+subsequent runs leave saves and controller bindings intact.
 
-Both are the same fault: a **null-pointer dereference at `MGameD3D.dll+0x7375`**
-(`read null at ...7375`, `EXCEPTION_ACCESS_VIOLATION`), inside the game's **own
-compiled Direct3D renderer**, called from `SEGA RALLY 2.EXE`. It fires **right
-after dgVoodoo successfully creates the D3D11 swapchain** — the device works; the
-game then reads a null in its post-init code.
+## Display, frame rate, audio, and controller
 
-## Everything that was ruled out
+The patcher supplies native widescreen and a 3840×2160 resolution option.
+The role sets `Resolution = 3840X2160` in `SR2.CFG`, forces Wine's GLX path,
+and offloads OpenGL to NVIDIA. The game runs directly on the 4K display;
+Wine's EGL path had selected software rendering in the earlier headless
+test. The 2026-10-30 installed-launcher test showed an RTX 5090 graphics
+process and a 2560×1440 logical window on a 1.5-scaled 3840×2160 monitor.
+The exact in-game resolution selection and sustained gameplay FPS were not
+measured. Upstream does not document an external FPS cap; leave the game's
+frame pacing at its patched default. Avoid adding a competing VSync or
+uncapped debug override without a gameplay timing test.
 
-Investigated exhaustively 2026-08-03, re-verified 2026-08-17:
+The patcher reads `music/track02.wav` through `track14.wav` in place of CD
+audio. All 13 files were produced; the installed game opened PipeWire audio
+streams. Audible output and music during a full race were not verified.
 
-- **Renderer wrapper:** dgVoodoo 2.79.3 *and* wine builtin ddraw → same crash.
-- **Wine version:** 11.14, 11.15, **11.8**, and **wine-staging 9.19** (with
-  dgVoodoo) all hit the identical `+0x7375` crash. (9.19 + *builtin* ddraw avoids
-  the crash but the game just exits before rendering — not a fix.)
-- **GE-Proton8-26** bare: can't init a GL context outside the Steam runtime
-  (inconclusive, not the game crash).
-- **Software rendering:** the game has a "Ramp Emulation" software path, but
-  Wine/dgVoodoo expose no software D3D device for it, and forcing software GL
-  (`LIBGL_ALWAYS_SOFTWARE`) hits the same crash — the fault precedes rendering.
-- **The game's OpenGL renderer** (`MGameGL.dll`, `MUSASHI.GameGL`) loads but is
-  never used; the game is hardwired to `MGameD3D`. `LAUNCH.EXE`'s device dropdown
-  and `SR2.CFG` device index (0–7) all route to D3D. Forcing GL needs
-  binary-patching the exe's `CoCreateInstance`.
-- Also independent of: gamescope on/off, GPU, controller/input, WinXP compat, the
-  widescreen-vs-vanilla exe, and the wine-11 EGL→GLX fix.
+The patcher adds XInput support: left stick steers, RT accelerates, LT brakes,
+A/X shift, B handbrake, Y view, Start pauses, and the d-pad or stick moves
+menus. The role maps Wine's SDL controller to XInput and disables duplicate
+hidraw/input paths. In **Options → Device Settings**, bindings, deadzone,
+and vibration can be adjusted. On 2026-10-30 the attached 8BitDo Ultimate 2
+was visible only as USB ID `2dc8:6013`, without a physical gamepad input
+device at first. Once the controller entered gaming mode, Linux exposed it as
+`2dc8:310b`, Wine created `WINEXINPUT\\VID_2DC8&PID_310B`, and the game
+repeatedly called `XInputGetState` for player 1. Wine opened that device at
+index 0. No button press or rumble was exercised during the test. The
+patcher's generated `SR2.CFG` has complete 1P and 2P controller bindings,
+with 10% deadzone and 70% vibration.
 
-## Why no upstream fix helps
+## Saves and updates
 
-There is **no GitHub repo / issue tracker** — OldNewPixel develops the repack on
-X/Twitter and ships via archive.org. Its updates (v1.5–v1.8+) are all
-**Windows-side** (Win10/11 compat, ReShade, widescreen, 60fps). The crash is in
-**Sega's original 1999 `MGameD3D` binary**, which the repack wraps but never
-rewrites — so no repack version fixes the Wine-specific null-deref. Every online
-"fix" (SR2 Modern-Sys, Retro Renew, PCGamingWiki, Repair Pack) is Windows-only.
-The "Proton fixed a Sega Rally launcher crash" changelog line is **Sega Rally
-Revo** (Steam appid 10400), not SR2.
-
-## Binary-patch attempt (2026-08-19) — proved it's a hollow-renderer walk, not one bug
-
-The user asked whether `MGameD3D.dll` could be binary-patched to "not crash and
-run." It can be made to *not crash at `+0x7375`* — but that only exposes the next
-identical fault, and the game never actually renders. Findings:
-
-- `+0x7375` lives in a small **COM release/teardown helper** at `+0x7370`. It
-  takes two pointer-to-object args, `Release()`s each object and nulls the slot.
-  It null-checks the *object* (`[esi]`) but never the *pointers* (`esi`, arg2).
-- Applied a NOP-padding **trampoline null-guard** for arg1 (`esi`) and rewrote
-  the tail block to guard arg2 (`eax`). Each guard cleared its crash and revealed
-  the next: `+0x7375` (esi=null) → `+0x738b` (arg2=null) → then the args stopped
-  being null and started being **small integers**: `esi=4,edi=1`, then
-  `esi=0x10,edi=4`.
-- Those aren't pointers — `edi` is a **loop counter** (1→4) and `esi` is a raw
-  **offset** (4→0x10). The helper is being fed `base + offset` where `base` is
-  **null**, so it walks a **resource table that was never populated**. Widening
-  the guards to reject small values pushed it far enough to **create a titled
-  `SEGA RALLY 2` window**, then it faulted again on the next table entry.
-
-**Conclusion:** the `+0x7375` crash is a *symptom*, not the disease. The game's
-D3D resource creation silently returns null/uninitialized under Wine+dgVoodoo, and
-the teardown/init code then walks a hollow table. No finite set of null-guards
-makes the missing textures/surfaces exist — a patched DLL just limps to an empty
-window. The DLL was restored to pristine. A binary fix would mean rewriting the
-*resource-creation* path (why dgVoodoo hands back null), far beyond a null-guard.
-A Windows VM (where the D3D objects are created for real) remains the only route.
-
-## Play Sega Rally instead
-
-- **Sega Rally Championship HD** (Wanszai Model 2) — `install_sega_rally`, works.
-- **Sega Rally Revo** — `install_pc_racing` `sega-rally-revo`, native on the RTX.
-- SR2 specifically needs a **Windows VM** (where its D3D runs), or a real binary
-  patch to force the unused GL renderer.
+The game writes `SR2_SAVE.DAT` beside its executable. The patcher keeps
+controller bindings and display settings in `SR2.CFG` and `SR2.DSP`.
+`dg_save_sets` backs up all three through the `sega-rally-2` set; the rip,
+extracted game, and patcher are reproducible and are not backed up. To update
+the patcher, review its release notes and binary compatibility first; do not
+rerun the ISO installer over a played save.

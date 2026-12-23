@@ -20,6 +20,12 @@
     dest: "{{ dg_box_home }}/scripts/install_switch_updates.py"
     mode: "0755"
 
+- name: Deploy Steam screensaver and controller idle-timeout disabler
+  ansible.builtin.copy:
+    src: disable_steam_idle.py
+    dest: "{{ dg_box_home }}/scripts/disable_steam_idle.py"
+    mode: "0755"
+
 - name: Deploy update-gaming one-shot updater
   ansible.builtin.copy:
     src: update-gaming
@@ -42,4 +48,28 @@
   ansible.builtin.copy:
     src: steam-launch
     dest: "{{ dg_box_home }}/bin/steam-launch"
+    mode: "0755"
+
+- name: Deploy ES-DE on-demand rescan helper
+  ansible.builtin.copy:
+    src: esde-rescan
+    dest: "{{ dg_box_home }}/bin/esde-rescan"
+    mode: "0755"
+
+- name: Deploy Xenia XBLA unlock helper
+  ansible.builtin.copy:
+    src: xenia-unlock-xbla
+    dest: "{{ dg_box_home }}/bin/xenia-unlock-xbla"
+    mode: "0755"
+
+- name: Deploy ES-DE ROM-hack title de-collision helper
+  ansible.builtin.copy:
+    src: esde-name-romhacks
+    dest: "{{ dg_box_home }}/bin/esde-name-romhacks"
+    mode: "0755"
+
+- name: Deploy ES-DE XBLA stub generator (surfaces Xenia XBLA titles in ES-DE)
+  ansible.builtin.copy:
+    src: esde-xenia-xbla-stubs
+    dest: "{{ dg_box_home }}/bin/esde-xenia-xbla-stubs"
     mode: "0755"

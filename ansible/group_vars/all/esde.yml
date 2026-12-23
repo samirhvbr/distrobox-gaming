@@ -17,6 +17,37 @@ dg_esde_arcade_clone_systems:
   - model2
   - model3
 
+# ES-DE directory scan pruning (`noload.txt` markers; see
+# configure_esde/tasks/optimize-scan.yml and docs/esde-fast-startup.md).
+# ES-DE skips any subdirectory containing `noload.txt` during startup ROM
+# discovery, keeping `ParseGamelistOnly=false` (auto-discovery of newly added
+# ROMs) fast over NFS without walking 400k+ extracted recomp / game-asset files:
+#   - dg_esde_noload_dirs: standalone extracted recomp dumps stored inside an
+#     ES-DE system folder that are not playable by that system's emulator.
+#   - dg_esde_noload_nonrom_subdirs: top-level scraper art / NAS thumbnail
+#     folders inside each system's ROM directory (art is symlinked into
+#     ES-DE/downloaded_media separately by media-symlinks.yml).
+#   - dg_esde_unpacked_title_markers: systems with unpacked multi-file game
+#     folders whose executable sits at `<system>/<title>/<marker>` (`default.xex`,
+#     `eboot.bin`); every asset subdirectory beside that executable gets
+#     `noload.txt` so ES-DE lists the game without walking 10k-30k asset files
+#     or indexing internal `.lua.bin` / `$SystemUpdate/*.xex` files.
+dg_esde_noload_dirs:
+  - "{{ dg_ut_dump_dir }}"
+
+dg_esde_noload_nonrom_subdirs:
+  - media
+  - images
+  - "@eaDir"
+
+dg_esde_unpacked_title_markers:
+  xbox360:
+    - default.xex
+    - default.XEX
+  ps4:
+    - eboot.bin
+    - EBOOT.BIN
+
 dg_esde_systems:
   - name: switch
     fullname: Nintendo Switch
@@ -101,7 +132,7 @@ dg_esde_systems:
     path: "{{ dg_emudeck_root }}/roms_heavy/ps3"
     extension: ".ps3 .PS3"
     commands:
-      - { label: "RPCS3 (Standalone)", cmd: "rpcs3 --no-gui %ROM%" }
+      - { label: "RPCS3 (Standalone)", cmd: "{{ dg_rpcs3_launch }} --no-gui %ROM%" }
     platform: ps3
     theme: ps3
 
@@ -123,13 +154,12 @@ dg_esde_systems:
   - name: xbox
     fullname: Microsoft Xbox
     path: "{{ dg_emudeck_root }}/roms_heavy/xbox"
-    extension: ".iso .ISO .xiso .XISO"
+    extension: ".iso .ISO .xiso .XISO .chd .CHD .cci .CCI"
     commands:
-      # Wrapper at $HOME/bin/xemu re-asserts surface_scale in xemu.toml
-      # before delegating to /opt/xemu/bin/xemu (xemu doesn't persist
-      # the Int. Resolution Scale on shutdown on this stack).
-      - label: "xemu (Standalone)"
-        cmd: "{{ dg_box_home }}/bin/xemu -dvd_path %ROM%"
+      # Unpacked crazyriddler/xbased AppDir via $HOME/bin/xbased (HLE + Vulkan,
+      # accepts .iso/.xiso/.chd/.cci positional disc paths directly).
+      - label: "xbased (Standalone)"
+        cmd: "{{ dg_xbased_launch }} %ROM%"
     platform: xbox
     theme: xbox
 
@@ -151,15 +181,21 @@ dg_esde_systems:
     # Plus, RidgeRacerCollection, etc.) have default.xex inside; ES-DE
     # recurses subdirs by default and picks them up. The wrapper resolves
     # each ROM to its Xenia Manager per-game config via games.json.
+    #
+    # XBLA (Arcade) titles under xbla/ are extension-less content packages
+    # (<title>/<mediaid>/000D0000/<hash>) that ES-DE's file scan can't see.
+    # The `esde-xenia-xbla-stubs` helper (scripts_in_box) writes one small
+    # `<title>.xbla` stub per XBLA game, pointing at its content package;
+    # `.xbla` is in the extension list below so ES-DE lists them, and the
+    # wrapper resolves a stub back to the content file + its per-game config.
     path: "{{ dg_emudeck_root }}/roms_heavy/xbox360"
-    extension: ".iso .ISO .xex .XEX"
+    extension: ".iso .ISO .xex .XEX .xbla .XBLA"
     commands:
       # Wrapper resolves %ROM% to its per-game .config.toml via Xenia
       # Manager's games.json, then runs xenia_canary.exe in the
       # dg_xenia_prefix wineprefix. Falls back to default config with a
-      # stderr warning if the ROM is unmapped (e.g. XBLA folder hashes
-      # whose tracked path in games.json doesn't match an .iso/.xex
-      # filename ES-DE scanned).
+      # stderr warning if the ROM is unmapped. A `.xbla` stub is first
+      # resolved to the real XBLA content package it names.
       - label: "Xenia Canary (per-game config)"
         cmd: "{{ dg_box_home }}/bin/xenia-canary-launch %ROM%"
     platform: xbox360
@@ -194,8 +230,9 @@ dg_esde_systems:
     path: "{{ dg_emudeck_root }}/roms_rare/model3"
     extension: ".zip .ZIP"
     commands:
-      # Must be the dg wrapper: the AUR /usr/bin/supermodel drops its
-      # args, so a plain `supermodel %ROM%` never loads the ROM.
+      # Must be the dg wrapper: it cd's into the pinned release tree, pins
+      # OpenGL to the RTX 5090 and adds the 4K/quality flags. A bare
+      # `supermodel %ROM%` has no such tree and no renderer pin.
       - { label: "Supermodel (Standalone)", cmd: "{{ dg_box_home }}/bin/supermodel-launch %ROM%" }
     platform: arcade
     theme: model3
@@ -357,9 +394,13 @@ dg_esde_systems:
   - name: saturn
     fullname: Sega Saturn
     path: "{{ dg_emudeck_root }}/roms/saturn"
-    extension: ".cue .CUE .chd .CHD .iso .ISO .ccd .CCD .mds .MDS .m3u .M3U .7z .7Z .zip .ZIP"
+    extension: ".cue .CUE .chd .CHD .iso .ISO .ccd .CCD .mds .MDS .m3u .M3U"
     commands:
-      - { label: "Beetle Saturn (RetroArch)", cmd: "%EMULATOR_RETROARCH% -L %CORE_RETROARCH%/mednafen_saturn_libretro.so %ROM%" }
+      # Repo-managed ymir-emu/Ymir AVX2 + Vulkan build via $HOME/bin/ymir
+      # (replaces RetroArch Beetle Saturn; accepts .chd/.cue/.iso/.ccd/.mds,
+      # with .m3u first-disc resolution in the wrapper).
+      - label: "Ymir (Standalone)"
+        cmd: "{{ dg_ymir_launch }} -f %ROM%"
     platform: saturn
     theme: saturn
 
@@ -368,9 +409,20 @@ dg_esde_systems:
     path: "{{ dg_emudeck_root }}/roms/neogeo"
     extension: ".zip .ZIP .7z .7Z"
     commands:
+      - { label: "Neo Geo (FB Neo / MAME custom)", cmd: "{{ dg_box_home }}/bin/neogeo-launch %ROM%" }
       - { label: "FB Neo (RetroArch)", cmd: "%EMULATOR_RETROARCH% -L %CORE_RETROARCH%/fbneo_libretro.so %ROM%" }
     platform: neogeo
     theme: neogeo
+
+  - name: neogeocd
+    fullname: SNK Neo Geo CD
+    path: "{{ dg_emudeck_root }}/roms/neogeocd"
+    extension: ".cue .CUE .chd .CHD"
+    commands:
+      - { label: "MAME (Standalone)", cmd: "mame neocdz -rompath {{ dg_bios_root }}/neocd -cdrom %ROM% -noplugins" }
+      - { label: "NeoCD (RetroArch)", cmd: "%EMULATOR_RETROARCH% -L %CORE_RETROARCH%/neocd_libretro.so %ROM%" }
+    platform: neogeocd
+    theme: neogeocd
 
   - name: cps
     fullname: Capcom Play System
@@ -419,6 +471,7 @@ dg_esde_systems:
   # ---------------------------------------------------------------------
 
   - name: atari2600
+    enabled: "{{ dg_atari_enabled }}"
     fullname: Atari 2600
     path: "{{ dg_emudeck_root }}/roms/atari2600"
     extension: ".a26 .A26 .bin .BIN .rom .ROM .zip .ZIP .7z .7Z"
@@ -436,6 +489,7 @@ dg_esde_systems:
   # from the ROM's system dir before every launch to close that, the same
   # pre-launch enforcement the xemu wrapper uses for surface_scale.
   - name: atari5200
+    enabled: "{{ dg_atari_enabled }}"
     fullname: Atari 5200
     path: "{{ dg_emudeck_root }}/roms/atari5200"
     extension: ".a52 .A52 .bin .BIN .car .CAR .rom .ROM .zip .ZIP .7z .7Z"
@@ -445,6 +499,7 @@ dg_esde_systems:
     theme: atari5200
 
   - name: atari7800
+    enabled: "{{ dg_atari_enabled }}"
     fullname: Atari 7800 ProSystem
     path: "{{ dg_emudeck_root }}/roms/atari7800"
     extension: ".a78 .A78 .bin .BIN .zip .ZIP .7z .7Z"
@@ -454,6 +509,7 @@ dg_esde_systems:
     theme: atari7800
 
   - name: atarilynx
+    enabled: "{{ dg_atari_enabled }}"
     fullname: Atari Lynx
     path: "{{ dg_emudeck_root }}/roms/atarilynx"
     extension: ".lnx .LNX .o .O .zip .ZIP .7z .7Z"
@@ -463,6 +519,7 @@ dg_esde_systems:
     theme: atarilynx
 
   - name: atari800
+    enabled: "{{ dg_atari_enabled }}"
     fullname: Atari 800
     path: "{{ dg_emudeck_root }}/roms/atari800"
     extension: ".atr .ATR .bas .BAS .bin .BIN .car .CAR .cas .CAS .dcm .DCM .xex .XEX .xfd .XFD .zip .ZIP .7z .7Z"
@@ -473,6 +530,7 @@ dg_esde_systems:
 
   # Atari ST uses an isolated BIOS profile; see docs/atari-st.md.
   - name: atarist
+    enabled: "{{ dg_atari_st_enabled }}"
     fullname: Atari ST
     path: "{{ dg_atari_st_rom_dir }}"
     extension: ".st .ST .stx .STX .msa .MSA .dim .DIM .ipf .IPF .zip .ZIP"

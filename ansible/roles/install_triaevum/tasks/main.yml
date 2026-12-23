@@ -1,0 +1,110 @@
+---
+# TriAevum — Echoes of Time (OoT 3D AOT recomp, native Linux x86_64 AppImage).
+# See group_vars/all/triaevum.yml and docs/triaevum.md.
+
+- name: Revert TriAevum when requested
+  when: dg_triaevum_revert | bool
+  block:
+    - name: Remove TriAevum launcher, desktop entry, and AppImage dir (registered saves kept)
+      ansible.builtin.include_role:
+        name: revert_guard
+      vars:
+        revert_paths:
+          - "{{ dg_triaevum_launcher }}"
+          - "{{ dg_triaevum_install_dir }}"
+          - "{{ dg_desktop_render_dir }}/gaming-triaevum.desktop"
+    - name: Refresh host launchers after removing TriAevum
+      ansible.builtin.command:
+        cmd: "{{ dg_project_root }}/scripts/install-host-launchers.sh"
+      environment:
+        DG_DESKTOP_RENDER_DIR: "{{ dg_desktop_render_dir }}"
+        DG_HOST_APPLICATIONS_DIR: "{{ dg_host_applications_dir }}"
+      changed_when: true
+    - name: Report reverted
+      ansible.builtin.debug:
+        msg: "TriAevum removed. User data and saves under {{ dg_triaevum_user_dir }} are preserved."
+
+- name: Install TriAevum
+  when: not (dg_triaevum_revert | bool)
+  block:
+    - name: Create TriAevum directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0755"
+      loop:
+        - "{{ dg_triaevum_archive | dirname }}"
+        - "{{ dg_triaevum_install_dir }}"
+        - "{{ dg_triaevum_user_dir }}"
+        - "{{ dg_triaevum_launcher | dirname }}"
+        - "{{ dg_desktop_render_dir }}"
+
+    - name: Stage the pinned TriAevum Linux AppImage in PC/releases
+      ansible.builtin.get_url:
+        url: "{{ dg_triaevum_asset_url }}"
+        dest: "{{ dg_triaevum_archive }}"
+        checksum: "sha256:{{ dg_triaevum_asset_sha256 }}"
+        mode: "0644"
+
+    - name: Install the verified TriAevum AppImage
+      ansible.builtin.copy:
+        src: "{{ dg_triaevum_archive }}"
+        dest: "{{ dg_triaevum_appimage }}"
+        remote_src: true
+        mode: "0755"
+
+    - name: Check for legacy NAS savedata to carry over on first native install
+      ansible.builtin.stat:
+        path: "{{ dg_triaevum_legacy_savedata }}"
+      register: _tri_legacy_saves
+
+    - name: Check whether native savedata already exists
+      ansible.builtin.stat:
+        path: "{{ dg_triaevum_user_dir }}/data/savedata"
+      register: _tri_native_saves
+
+    - name: Carry over legacy NAS savedata once when native savedata is absent
+      when:
+        - _tri_legacy_saves.stat.isdir | default(false)
+        - not (_tri_native_saves.stat.exists | default(false))
+      block:
+        - name: Ensure native data directory exists
+          ansible.builtin.file:
+            path: "{{ dg_triaevum_user_dir }}/data"
+            state: directory
+            mode: "0755"
+        - name: Copy legacy savedata into native user dir
+          ansible.builtin.copy:
+            src: "{{ dg_triaevum_legacy_savedata }}/"
+            dest: "{{ dg_triaevum_user_dir }}/data/savedata/"
+            remote_src: true
+            mode: preserve
+
+    - name: Deploy the TriAevum launcher
+      ansible.builtin.template:
+        src: triaevum-launch.sh.j2
+        dest: "{{ dg_triaevum_launcher }}"
+        mode: "0755"
+
+    - name: Render the TriAevum desktop entry
+      ansible.builtin.template:
+        src: triaevum.desktop.j2
+        dest: "{{ dg_desktop_render_dir }}/gaming-triaevum.desktop"
+        mode: "0644"
+
+    - name: Install the desktop entry into the host applications dir
+      ansible.builtin.command:
+        cmd: "{{ dg_project_root }}/scripts/install-host-launchers.sh"
+      environment:
+        DG_DESKTOP_RENDER_DIR: "{{ dg_desktop_render_dir }}"
+        DG_HOST_APPLICATIONS_DIR: "{{ dg_host_applications_dir }}"
+      register: _tri_host
+      changed_when: "'installed ' in _tri_host.stdout or 'removed stale ' in _tri_host.stdout"
+
+    - name: Report TriAevum install
+      ansible.builtin.debug:
+        msg: >-
+          TriAevum {{ dg_triaevum_version }} native Linux AppImage at {{ dg_triaevum_appimage }};
+          launcher {{ dg_triaevum_launcher }} (Walker: TriAevum - Ocarina of Time 3D).
+          User data/saves in {{ dg_triaevum_user_dir }}. Run `triaevum setup` (--forge) to prepare
+          your decrypted OoT 3D .cci at {{ dg_triaevum_rom }}. Revert: -e dg_triaevum_revert=true.

@@ -1,0 +1,72 @@
+---
+# F-Zero Forever (formerly mstan/FZeroSNESRecomp) — static recompilation of the
+# SNES F-Zero on RetroPortingToolKit's snesrecomp engine. Upstream still ships
+# Windows-only release bundles, so this role builds the Linux binary from the
+# pinned source (the same pattern as the DKC / DK64 recomps) and stages the
+# release bundle's platform-independent data (course packs, shaders, docs).
+#
+# You supply your own F-Zero (USA) dump. The recomp is revision-strict: the
+# build verifies the ROM against sha256 bf16c3c8… (No-Intro F-Zero (USA),
+# 512 KiB headerless LoROM) and auto-strips a 512-byte copier header, so both
+# .sfc and headered .smc dumps of that revision work.
+#
+# The binary boots straight into the game with the ROM as argv[1] and the
+# seeded config.ini (SkipLauncher=1). Widescreen, 8x HD Mode 7, high-refresh
+# presentation, shaders, save states, rewind, 2–4 player local VS and netplay
+# are in-app.
+#
+# The native build has no BS Deluxe native module (that needs the external
+# Deluxe patch archive and a second recompilation), and upstream's vehicle
+# packs currently require that module. The role therefore seeds CGPCars=0 and
+# CGPStockRebalance=0: the 85 bundled CGP/Astra/Bower/MAX courses, local VS and
+# every other feature remain. See docs/fzero-recomp.md.
+
+dg_fzero_repo: RetroPortingToolKit/F-ZeroForever
+dg_fzero_version: v2.1.2
+dg_fzero_commit: 4dfb9cdbe55e483c777171013971858d4a2054ca
+dg_fzero_repo_url: "https://github.com/{{ dg_fzero_repo }}.git"
+# Pinned dependency revisions from the release tag's gitlinks.
+dg_fzero_submodules:
+  recomp-ui: c070a17379e6ec27a0c6a3c65162b423c059b159
+  snesrecomp: 4348bdb62a36da469483cd26e2164f660acf9add
+  snesrecomp/lib/recomp-net: 7a4d330ecf995b881d167234da3c0b01675fd512
+  snesrecomp/lib/retcomm-rbengine: 2a03e73693acee0fb78076ea058642c931bef12e
+
+# The official Windows bundle supplies the platform-independent runtime data:
+# 85-course packs with their ready caches, vehicle-packs sources, shaders,
+# fonts, docs and licences. Its executables and DLLs are not used.
+dg_fzero_data_version: 2.1.2
+dg_fzero_data_asset: "F-Zero-Forever-{{ dg_fzero_data_version }}-windows-x64-without-msu.zip"
+dg_fzero_data_url: "https://github.com/{{ dg_fzero_repo }}/releases/download/v{{ dg_fzero_data_version }}/{{ dg_fzero_data_asset }}"
+dg_fzero_data_sha256: e35b129a0e48945278ce70bcfe253f6d579a052b863fe1ff130d56851fc75aa5
+dg_fzero_data_archive: "{{ dg_roms_final_root }}/PC/releases/{{ dg_fzero_data_asset }}"
+
+dg_fzero_root: "{{ dg_box_home }}/tools/fzero-snes-recomp"
+dg_fzero_build_root: "{{ dg_box_home }}/.cache/fzero-forever-build"
+dg_fzero_src: "{{ dg_fzero_build_root }}/src"
+dg_fzero_build: "{{ dg_fzero_build_root }}/build"
+dg_fzero_data: "{{ dg_fzero_build_root }}/data"
+dg_fzero_bin: "{{ dg_fzero_root }}/F-Zero Forever"
+dg_fzero_launcher: "{{ dg_box_home }}/bin/fzero"
+dg_fzero_main_output: DP-1
+dg_fzero_revert: false
+
+# User's own dump — F-Zero (USA), No-Intro, 512 KiB headerless LoROM. The
+# curated ROMS_FINAL/snes/F-ZERO.smc copy is already headerless and matches the
+# recomp's baked-in sha256 exactly.
+dg_fzero_rom: "{{ dg_roms_final_root }}/snes/F-ZERO.smc"
+dg_fzero_rom_sha256: "bf16c3c867c58e2ab061c70de9295b6930d63f29f81cc986f5ecae03e0ad18d2"
+
+# Source-build dependencies inside the box (SDL3 is the runtime backend).
+dg_fzero_pacman_packages:
+  - base-devel
+  - cmake
+  - git
+  - cargo
+  - sdl3
+  - libxml2
+  - libpng
+  - giflib
+  - rapidjson
+  - python
+  - unzip

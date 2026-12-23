@@ -4,6 +4,7 @@
 # UID/GID used inside the container (match your NAS / file-owner uid).
 # dg_host_uid: 1000
 # dg_host_gid: 1000
+# dg_box_username: me  # host account name for the gaming UID
 #
 # Host data/ROM layout. Defaults assume this maintainer's local mounts;
 # point these at your own writable storage and game/BIOS library.
@@ -11,13 +12,67 @@
 # dg_external_games_root: /media/games
 # dg_emudeck_root: "{{ dg_external_games_root }}/EmuDeck"
 # dg_roms_final_root: "{{ dg_external_games_root }}/ROMS_FINAL"
+# Sega Rally 2 needs the original English PC install ISO and play BIN/CUE.
+# The 25th Anniversary executable is not supported by sr2-patcher.
+# dg_sr2_discs_dir: "{{ dg_roms_final_root }}/PC/games/Sega Rally 2 (1999 original PC discs)"
+# Scud Race needs the exact Model 3 scuda.zip and dayto2pe.zip archives.
+# dg_scud_roms: [{source: /path/to/scuda.zip, name: scud.zip, md5: d2d619b0ee5cbf74596431b28080c420},
+#                {source: /path/to/dayto2pe.zip, name: dayto2pe.zip, md5: d05ef348c9be8408ef50ea74dae29f71}]
+# OutRunners needs the verified World MAME ROM archive.
+# dg_or_rom: "{{ dg_roms_final_root }}/arcade/mame/orunners_dup1.zip"
+# NightFire recomp requires the supported original Xbox USA XISO. Update the
+# hash as well if your owned dump is a different byte-for-byte XISO of that game.
+# dg_nf_iso: "{{ dg_roms_final_root }}/xbox/007 - Nightfire (USA)/007 - Nightfire (USA).xiso.iso"
+# dg_nf_iso_sha256: 732868ed01692636f189c015609c5cb4f00f985053af33755a6b1a4e081448f8
+# Code Veronica X HD recomp uses the US NPUB30467 PSN v01.00 base PKG and
+# matching owner-provided RAP license. Override either path for your layout.
+# dg_cv_pkg: "{{ dg_roms_final_root }}/ps3/Code Veronica/NPUB30467.pkg"
+# dg_cv_rap_file: "{{ dg_rpcs3_config_dir }}/dev_hdd0/home/00000001/exdata/UP0102-NPUB30467_00-CONTENT0000DLPKG.rap"
+# dg_cv_game_dir: "{{ dg_rpcs3_dev_hdd0_game }}/NPUB30467"
+# MidV Recomp (Cruis'n USA/World, Off Road Challenge) reads the MAME V-Unit sets
+# crusnusa.zip / crusnwld.zip / offroadc.zip from this folder. The recomp is
+# revision-strict (USA 4.5, World 2.4/2.5, Off Road 1.63) — use current-MAME
+# sets, not the old 2003-Plus set (USA 4.1 / World 2.3). Each game is installed
+# only if its set is present.
+# dg_midv_rom_dir: "{{ dg_roms_final_root }}/mame"
+# Country-Box (native DKC Returns HD / Tropical Freeze recomp) builds each game
+# from your own extracted Switch copy. Point these at your owned base NSPs (US
+# v1.0.0) and your Switch keys if they live elsewhere; the role extracts the
+# dump itself. A game whose NSP is absent is skipped.
+# dg_country_box_prod_keys: "{{ dg_eden_data_dir }}/keys/prod.keys"
+# dg_country_box_title_keys: "{{ dg_eden_data_dir }}/keys/title.keys"
+# dg_country_box_main_output: DP-1  # preferred 4K display
+# dg_country_box_games: [...]       # override NSP paths (see group_vars/all/country_box.yml)
+# Virtua Fighter 3 Recomp expects the MAME Revision D vf3.zip set.
+# dg_vf3_rom_dir: "{{ dg_roms_final_root }}/arcade/model3"
+# dg_vf3_main_output: DP-1  # preferred 4K display
+# dg_vf3_data_rel: .local/share/vf3-recomp  # save-backup inventory follows this path
+# GT4 Recomp requires an unpatched USA retail SCUS-97328 ISO with the pinned
+# game code. The Spec II SCUS-97436 image is not supported by v1.2.3.
+# dg_gt4r_iso: "{{ dg_roms_final_root }}/ps2/Gran Turismo 4/Gran Turismo 4.iso"
+# dg_gt4r_monitor: '\\.\DISPLAY2'  # Windows GDI display for a 4K landscape monitor
+# 007: The World Is Not Enough (USA) revision 0, byte-swapped N64 dump.
+# dg_twine_rom_source: "{{ dg_roms_final_root }}/n64/007 - The World Is Not Enough (USA).n64"
 # dg_external_usb_games_root: /run/media/me/STEAM
+#
+# OpenSC2K optional installer: an Inno Setup RAR for SimCity 2000 Special
+# Edition for Windows 95. The archive hash and SIMCITY.EXE hash are pinned in
+# group_vars/all/opensc2k.yml; update both if using a different supported copy.
+# dg_opensc2k_original_archive: /path/to/SimCity_2000_Special_Edition_Repack.rar
+# dg_opensc2k_original_archive_sha256: <SHA-256 of the RAR>
+# dg_opensc2k_original_exe_sha256: <SHA-256 of the extracted SIMCITY.EXE>
 #
 # Steam library root on the host. This is the ONE host-sudo target in the
 # whole playbook set: create_box chows it to the box UID/GID before the
 # container exists, so `site.yml` needs working host sudo (--ask-become-pass
 # or a NOPASSWD entry) the first time it runs.
 # dg_steam_root: "{{ dg_data_root }}/steam"
+# dg_steam_iscsi_root: /media/me/SteamLibrary  # canonical Steam library mount
+# dg_alyx_novr_steam_library_root: /path/to/SteamLibrary  # contains steamapps/
+# ForzaInfinity online client defaults to its public community server.
+# dg_azimuth_infinity_server: https://infinity.anarqz.dev
+# DriveClub Recomp's US CUSA00093 v1.28 base/update dumps and DLC unlock.
+# dg_dcr_source_root: "{{ dg_roms_final_root }}/ps4/DriveClub (CUSA00093) - v1.28"
 #
 # Roots derived from dg_emudeck_root (override individually only if
 # your layout diverges from EmuDeck's default):
@@ -59,7 +114,7 @@
 # GTA IV mod set (opt-in role install_gta4_mods / --tags gta4_mods). Requires
 # GTA IV Complete Edition (appid 12210, GTAIV.exe 1.2.0.59). Stage the manual
 # Nexus downloads under dg_gta4_staging_root; see docs/gta4-mods.md.
-# dg_gta4_staging_root: "{{ dg_roms_final_root }}/PC/NexusMods/gta4"
+# dg_gta4_staging_root: "{{ dg_roms_final_root }}/PC/mods/NexusMods/gta4"
 # dg_gta4_steam_library_root: /run/media/me/STEAM   # if GTA IV is on a USB lib
 # dg_gta4_steam_localconfig: /home/me/.local/share/Steam/userdata/<steamid>/config/localconfig.vdf
 #
@@ -67,7 +122,7 @@
 # delisted; it defaults to the USB Steam library. The mod (loose camera +
 # realistic tyres) replaces DATA.MIX. See docs/wrc4-mods.md.
 # dg_wrc4_steam_library_root: /run/media/me/STEAM   # if WRC 4 mounts elsewhere
-# dg_wrc4_staging_root: "{{ dg_roms_final_root }}/PC/NexusMods/wrc4"
+# dg_wrc4_staging_root: "{{ dg_roms_final_root }}/PC/mods/NexusMods/wrc4"
 #
 # shadPS4 DLC/addon install dir (kept OUTSIDE the PS4 game tree so
 # ES-DE's .bin scan doesn't pick up addon files as fake games).
@@ -76,6 +131,13 @@
 # ES-DE scraped-media root (media-symlinks task bridges EmuDeck/Skraper
 # art into it; see roles/configure_esde/tasks/media-symlinks.yml).
 # dg_esde_media_dir: "{{ dg_box_home }}/ES-DE/downloaded_media"
+# Extra non-ROM directories inside ES-DE ROM trees to exclude via noload.txt
+# (see group_vars/all/esde.yml and docs/esde-fast-startup.md):
+# dg_esde_noload_dirs:
+#   - "{{ dg_ut_dump_dir }}"
+# Opt into gamelist-cache-only startup (skips filesystem scan completely; run
+# `esde-rescan` after adding new ROMs):
+# dg_esde_parse_gamelist_only: false
 #
 # Steam localconfig.vdf for the lib32-NVIDIA launch-option role.
 # Account-specific — find yours under Steam userdata/<steamid>/config/.
@@ -89,6 +151,16 @@
 # SMM2 offline levels (opt-in role install_smm2_levels). Profile UUID is
 # machine-specific: ls <eden>/nand/user/save/0000000000000000/.
 # dg_smm2_eden_profile: <YOUR-EDEN-PROFILE-UUID>
+
+# Optional Lichii Switch 2 experiment: point at your own NUP if it differs
+# from the default filename, and select your SDL controller GUID if needed.
+# dg_lichii_game: "{{ dg_roms_final_root }}/switch2/<YOUR-GAME>.nup"
+# dg_lichii_game_size: <SIZE-IN-BYTES>
+# dg_lichii_controller_guid: <SDL-GUID>
+
+# Host-side save backup location. Override both when the NAS mount differs.
+# dg_save_backup_nas_root: /mnt/your-nas/restic
+# dg_save_backup_nas_mount: /mnt/your-nas
 # dg_smm2_levels_max_uploaded: "2019-10-01"   # "" once game updated to 3.x
 #
 # SDL controller allow-list for the pc-racing games (comma-separated
@@ -97,8 +169,14 @@
 # dg_pc_racing_gamepad_only: "0x2dc8/0x310b,0x045e/0x0b12"
 #
 # Staging root for the pc-racing installers (CMR 2.0/2/3/04, OutRun 2006,
-# Sega Rally 2/Revo, Sonic P-06) — CD extracts / repacks you source yourself.
-# dg_pc_racing_source_root: "{{ dg_roms_final_root }}/PC"
+# Sega Rally 2/Revo) — CD extracts / repacks you source yourself.
+# dg_pc_racing_source_root: "{{ dg_roms_final_root }}/PC/games"
+#
+# DriveClub Recomp (opt-in): requires the US CUSA00093 v1.28 dump. The default
+# shadPS4 game is EU CUSA00003 and cannot be used by this recomp release.
+# dg_dcr_base_dir: "{{ dg_ps4_rom_root }}/CUSA00093"
+# dg_dcr_update_dir: "{{ dg_dcr_base_dir }}"  # merged v1.28 dump
+# dg_dcr_proton: "{{ dg_azimuth_proton }}"
 #
 # Sonic Unleashed Recomp source staging (opt-in install-unleashed-recomp.yml
 # / --tags unleashed_recomp). Empty by default — no reliable public URL, you
@@ -126,6 +204,12 @@
 # docs/smb-remastered.md.
 # dg_smb_remastered_rom_zip: "{{ dg_roms_final_root }}/nes/Super Mario Bros. (1985-09-13)(Nintendo)(JP-US).zip"
 #
+# Super Metroid: Rebirth (opt-in role install_supermetroid_rebirth /
+# --tags supermetroid_rebirth). Native Godot rebuild; needs a Super Metroid
+# Japan/USA NTSC v1.0 .sfc/.smc, from which the bundled extractor builds the
+# game's assets on-box. See docs/supermetroid-rebirth.md.
+# dg_smr_rom: "{{ dg_emudeck_root }}/roms/snes/Super Metroid (Japan, USA) (En,Ja).sfc"
+#
 # G-Diffuser / F-Zero X PC port (opt-in role install_gdiffuser / --tags
 # gdiffuser). Native libultraship build; needs THREE dumps staged under
 # canonical names automatically: F-Zero X US rev0 ROM, the translated 64DD
@@ -148,8 +232,145 @@
 # Set false only if a future wine build drops the EGL regression.
 # dg_wine_force_glx: true
 
+# OpenCMR2 (optional native port beside the CMR2 Wine install). Override only
+# if the untouched PC game data is not at dg_pc_racing_source_root's default.
+# dg_opencmr2_game_data: "/path/to/Colin McRae Rally 2"
+# dg_gow3r_base_dir: "/path/to/CUSA01623"  # owned GOW3 base dump: eboot.bin, sce_module/, sce_sys/
+# dg_rygt_game_dir: "{{ dg_ps4_rom_root }}/CUSA03220"  # decrypted GT Sport base + 1.69 backport
+# dg_rygt_font2_source: "{{ dg_box_home }}/.local/share/shadPS4/sys_fonts/font2"
+# dg_rygt_release_dir: "{{ dg_rom_rare_root }}/ps4-ports/rygt/releases/{{ dg_rygt_release_tag }}"
+# dg_rsc2_iso: "{{ dg_rom_heavy_root }}/xbox/RalliSport Challenge 2 (World) (En,Ja,Fr,De,Es,It).iso"
+# dg_rsc2_game_dir: "{{ dg_roms_final_root }}/xbox/RalliSport Challenge 2 (World) (extracted)"
+# dg_rsc2_scale: 6
+# dg_rsc2_fps_limit: 120
+# dg_mdc_roms:  # three exact Genesis dumps; defaults mix dg_rom_root and dg_roms_final_root
+#   - { src: "/path/to/Castle of Illusion USA.md", sha256: "...", dest: "Castle.md" }
+# dg_mdc_widescreen: 2  # 16:9; 4 selects 21:9 for the games that support it
+# dg_mdc_vsync: true
+# dg_azimuth_game_dir: "/path/to/Anthem_1.0.0.64_x64__8wekyb3d8bbwe"
+# dg_azimuth_proton: "/path/to/GE-Proton/proton"
+# dg_nebula_game_image: "/path/to/Super Mario Galaxy (USA) (En,Fr,Es).iso"  # RMGE01 revision 0; NKit accepted
+# dg_nebula_compile_jobs: 4
+# dg_dekui_rom: "/path/to/decrypted/Majora's Mask 3D USA Rev 1.cci"
+# dg_dekui_controller_guid: "your-SDL-controller-GUID"
+# dg_3dnewland_rom: "/path/to/decrypted/Super Mario 3D Land (Japan) (Rev 2).cci"  # USA Rev 1, Europe Rev 2, Japan Rev 2, Korea, Taiwan
+# dg_3dnewland_install_henriko_4k: true
+# dg_msr2ds_rom: "/path/to/decrypted/Metroid - Samus Returns (USA) (En,Fr,Es).cci"  # USA, Europe, or Japan
+# dg_ki_ultimate_kinst_zip: "/path/to/mame/roms/kinst.zip"      # Killer Instinct v1.5d
+# dg_ki_ultimate_kinst2_zip: "/path/to/mame/roms/kinst2.zip"    # Killer Instinct 2 v1.4
+# dg_ki_ultimate_kinst_chd: "/path/to/mame/roms/kinst/kinst.chd"
+# dg_ki_ultimate_kinst2_chd: "/path/to/mame/roms/kinst2/kinst2.chd"
+# dg_mk_platinum_rom: "/path/to/mame/roms/mk.zip"               # Mortal Kombat T-Unit rev 5.0 (all 17 chips)
+# dg_dekui_resolution_factor: 10
+# dg_fukami_disc_cue: "/path/to/Ridge Racer V (USA).cue"
+# dg_fukami_disc_bin: "/path/to/Ridge Racer V (USA).bin"
+# PC port display baseline (configure-pc-ports.yml, after first launch creates
+# each game's settings file). Defaults match a 3840x2160 display and RTX 5090.
+# dg_pc_port_target_width: 3840
+# dg_pc_port_target_height: 2160
+# dg_pc_port_unleashed_fps: 120
+
+# Atari 2600/5200/7800/Lynx/800 ES-DE systems (off by default; see docs/atari.md).
+# Enable, then re-run configure_esde (site.yml --tags esde).
+# dg_atari_enabled: true
+
 # Atari ST (install-atari-st.yml; see docs/atari-st.md).
 # Enable to reapply its profile with reset-configs.yml --tags configs.
 # dg_atari_st_enabled: true
 # dg_atari_st_rom_dir: "{{ dg_rom_root }}/atarist"
 # dg_atari_st_tos_source: "{{ dg_bios_root }}/tos.img"
+# REA Colin McRae Rally: override if the original PC v1.5 game is elsewhere.
+# dg_cmr1_source_dir: "{{ dg_roms_final_root }}/PC/games/CMRally"
+# dg_cmr1_rally_sha256: "46500c8e22ce3e943b6855eca63ae9288261162347ca76fa36cad77cbb19c0bb"
+#
+# Perfect Dark Zero — PDZ Restored (opt-in install-pdz-restored.yml / --tags pdz_restored).
+# Defaults to the NTSC-U retail ISO (Media ID 41EEAFCB) and USA v3 Title Update 3 zip.
+# dg_pdzr_iso: "{{ dg_rom_heavy_root }}/xbox360/Perfect Dark Zero [NTSCU].iso"
+# dg_pdzr_iso_size: 7834892288
+# dg_pdzr_tu3_zip: "{{ dg_rom_heavy_root }}/xbox360-updates/Perfect Dark Zero/Perfect Dark Zero (USA) (v3).zip"
+# dg_pdzr_tu3_zip_sha256: "79d6d3e8d067fb065c4cc3d18899514a03bb4656c0def7f19406d5a4e64c907b"
+# dg_pdzr_monitor: 2  # 1-based XWayland display index (0 = primary; 2 = DP-1 240 Hz when DP-2 is at +0+0)
+#
+# Forza Motorsport 2 Recompiled (opt-in install-fm2-recomp.yml / --tags fm2_recomp).
+# Accepts either the European retail ISO (Media ID 3E3180AE) or the multi-language
+# USA retail ISO (Media ID 0DF2D3F6, identical 11,022,336-byte PowerPC executable).
+# dg_fm2_iso: "{{ dg_roms_final_root }}/xbox360/Forza Motorsport 2 (USA) (En,Ja,Fr,De,Es,It,Zh,Ko,Pl,Cs,Hu).iso"
+# dg_fm2_dlc_dir: "{{ dg_roms_final_root }}/xbox360/Forza Motorsport 2 DLCs"
+# dg_fm2_proton: "{{ ansible_facts.env.HOME }}/.steam/steam/compatibilitytools.d/GE-Proton11-1/proton"
+# dg_fm2_monitor: 2  # 1-based XWayland display index (0 = primary; 2 = DP-1 240 Hz when DP-2 is at +0+0)
+#
+# Gran Turismo 5 Recomp (opt-in install-gt5-recomp.yml / --tags gt5_recomp).
+# Native Linux Vulkan build from your PS3_GAME disc folder + optional RPCS3
+# 02.11 + GT5 Master Mod 1.9.2 dev_hdd0 seed.
+# dg_gt5_recomp_title_id: BCUS98114
+# dg_gt5_recomp_disc_dir: "{{ dg_roms_final_root }}/ps3/Gran Turismo 5 (USA) (EnJaFrEsPt) (v02.00)/PS3_GAME"
+# dg_gt5_recomp_hdd0_seed: "{{ dg_rpcs3_dev_hdd0_game }}/{{ dg_gt5_recomp_title_id }}"
+# dg_gt5_recomp_money_cheat: true
+#
+# Gran Turismo Enhanced (opt-in install-gt-enhanced.yml / --tags gt_enhanced).
+# PS1 Gran Turismo (USA Rev 1, SCUS-94194) static recompilation via GE-Proton.
+# dg_gte_disc: "{{ dg_roms_final_root }}/psx/Gran Turismo (USA) (Rev 1).chd"
+# dg_gte_proton: "{{ ansible_facts.env.HOME }}/.steam/steam/compatibilitytools.d/GE-Proton11-1/proton"
+# dg_gte_money_cheat: true
+#
+# Gran Turismo 6 Recomp — Project Grand Tourer Advanced (opt-in install-gt6-recomp.yml).
+# dg_gt6_recomp_fullscreen: true
+# dg_gt6_recomp_monitor: 2  # 1-based XWayland display index (0 = primary; 2 = DP-1 240 Hz when DP-2 is at +0+0)
+# dg_gt6_recomp_main_output: DP-1
+#
+# Override the gaming box timezone only when it should differ from the host's
+# /etc/localtime symlink target (e.g. "America/Sao_Paulo").
+# dg_box_timezone: ""
+#
+# xbased — original Xbox emulator (default site.yml / install-xbased.yml).
+# Override internal resolution scale (1..8; 6 = 3840x2880 for 4K) or ROM dirs:
+# dg_xbased_scale: 6
+# dg_xbased_game_dirs:
+#   - "{{ dg_rom_heavy_root }}/xbox"
+#   - "{{ dg_roms_final_root }}/xbox"
+#
+# Ymir — Sega Saturn emulator (default site.yml / install-ymir.yml).
+# Override aspect ratio ("4:3" or "16:9") or integer scaling:
+# dg_ymir_forced_aspect: "4:3"
+# dg_ymir_force_integer_scaling: false
+#
+# Super Mario Galaxy 2 — Starship static recompilation (opt-in install-smg2-starship.yml).
+# Requires USA Wii Super Mario Galaxy 2 (Game ID SB4E01, Revision 0).
+# dg_smg2_disc_image: "{{ dg_rom_heavy_root }}/wii/Super Mario Galaxy 2 [SB4E01]/Super Mario Galaxy 2 [SB4E01].wbfs"
+# dg_smg2_build_hd_pack: false  # true builds the ~50 min 4x AI HD texture pack during install
+#
+# Final Fantasy XIII Trilogy — ArmyOfOne overhaul (opt-in install-ff13-armyofone.yml / --tags ff13_armyofone).
+# Applies NovaFix 1.0.2, 4GB LAA + XIII CEG dinput8 shim, Save Anywhere, XIII-2
+# Audio Fix, Lightning Returns Engine Fixes / Sharper Shadows / Ambient Occlusion,
+# ReShade 6.8 Fabula-Lous Shader presets, and optional Nexus 4K HD Fonts & GUI +
+# LR DLC Restoration across AppIDs 292120 / 292140 / 345350.
+# dg_ff13_aoo_steam_library_root: "{{ dg_steam_iscsi_root }}"
+# dg_ff13_aoo_steam_localconfig: ""  # auto-discovered under dg_ff13_aoo_steam_root/userdata
+# dg_ff13_aoo_nexus_mods_mode: "auto"  # auto | required | off
+# dg_ff13_aoo_nexus_staging_root: "{{ dg_roms_final_root }}/PC/mods/NexusMods/ff13_trilogy"
+#
+# Jet2 — Jet Set Radio Future native source port (opt-in install-jet2.yml / --tags jet2).
+# Point JSRF_DATA at your own extracted JSRF disc data (a folder with default.xbe
+# + Media/). Defaults to the copy already on the NAS; the game reads it in place.
+# dg_jet2_data: "{{ dg_roms_final_root }}/xbox-hdd-ready/Jet Set Radio Future"
+# dg_jet2_version: v0.9.26   # bump + update dg_jet2_asset_sha256 for online vs the latest build
+#
+# Import Tuner Challenge — native PC port (opt-in install-itc.yml / --tags itc).
+# Point dg_itc_iso at your own Import Tuner Challenge (USA) Xbox 360 disc image;
+# extract-xiso unpacks it once into tools/itc/game/ and the retail USA default.xex
+# is verified by size + sha256. renderer defaults to the game's own Vulkan; set
+# vulkan-enhanced (AO/lighting/FSR) or vulkan-rt (experimental) for more.
+# dg_itc_iso: "{{ dg_rom_heavy_root }}/xbox360/Import Tuner Challenge (USA).iso"
+# dg_itc_version: v0.9.21    # bump + update dg_itc_asset_sha256 to update the port
+# dg_itc_renderer: vulkan-enhanced
+
+# Zebes — Metroid Prime Trilogy native recompilation, source-built on the box
+# (opt-in install-zebes.yml / --tags zebes). Upstream ships Windows only; this
+# role clones the pinned tag, applies the Linux build patch, builds with the
+# box's Clang + Vulkan/SDL3, and recompiles the game from your owned disc. Point
+# dg_zebes_iso at your Metroid Prime Trilogy (USA, R3ME01) dump; wit converts it
+# to a keyless WIA once. Needs ~17 GB free under dg_box_home during the build.
+# dg_zebes_iso: "{{ dg_roms_final_root }}/wii/Metroid Prime Trilogy USA.iso"
+# dg_zebes_version: v0.2.3         # bump to rebuild at a newer upstream tag
+# dg_zebes_internal_resolution: 8  # EFB supersampling 1-8 (lower if not on a big GPU)
+# dg_zebes_display_mode: 1         # 0 windowed, 1 borderless fullscreen, 2 exclusive

@@ -2,7 +2,7 @@
 # Star Fox Enhanced — kandowontu's SDL source port of the SNES Star Fox (1993),
 # built on the open-source UltraStarFox codebase. 20-480 FPS, widescreen, HUD
 # editor, GPU/software renderers, MSU-1 orchestral music, native controller
-# rumble. NOT the N64 Starship port — different game (SNES vs N64), both coexist.
+# rumble. NOT the N64 Star Fox 64 Recompiled port — different game (SNES vs N64), both coexist.
 # Opt-in role install_starfox_enhanced. See docs/starfox-enhanced.md.
 #
 # Since v0.0.3 upstream ships official release binaries INCLUDING a native
@@ -11,13 +11,13 @@
 # ROM placed beside the executable, writes a version-bound Starfox-Assets.BIN
 # companion, and never needs the ROM again.
 
-dg_sfe_repo: kandowontu/starfox-enhanced
-dg_sfe_version: "0.0.3"
+dg_sfe_repo: kandowontu2/starfox-enhanced
+dg_sfe_version: "0.0.8.8.3"
 dg_sfe_asset_name: "StarFoxEnhanced-{{ dg_sfe_version }}-linux-x64.zip"
 dg_sfe_asset_url: "https://github.com/{{ dg_sfe_repo }}/releases/download/v{{ dg_sfe_version }}/{{ dg_sfe_asset_name }}"
-dg_sfe_asset_sha256: c2bc064ab0dd28cb45ee981a733c8d084f61f0f1124cbad6dd7b17f4eb675e9e
+dg_sfe_asset_sha256: 58d88194b7c9646fb9fceab421efbce4ba22f675d3ef62cef98804cc66ef3adf
 # NAS-staged copy reused on rebuilds (get_url downloads only if absent/corrupt).
-dg_sfe_archive_source: "{{ dg_roms_final_root }}/PC/starfox-enhanced/{{ dg_sfe_asset_name }}"
+dg_sfe_archive_source: "{{ dg_roms_final_root }}/PC/releases/{{ dg_sfe_asset_name }}"
 
 dg_sfe_root: "{{ dg_box_home }}/tools/starfox-enhanced"
 dg_sfe_game_dir: "{{ dg_sfe_root }}/game"       # starfox_pc + ROM + Starfox-Assets.BIN
@@ -32,7 +32,7 @@ dg_sfe_rom_name: "Star Fox (USA) (Rev 2).sfc"
 # Optional MSU-1 orchestral music set (enable in the in-game setup; reads
 # "NOT FOUND" without the PAK beside the executable). Staged on the NAS;
 # skipped when absent.
-dg_sfe_msu1_source: "{{ dg_roms_final_root }}/PC/starfox-enhanced/Starfox-MSU1.PAK"
+dg_sfe_msu1_source: "{{ dg_roms_final_root }}/PC/ports/starfox-enhanced/Starfox-MSU1.PAK"
 dg_sfe_msu1_sha256: 2139ec0bab97a768d04ab8655aa95f8e3d204f57a16028dfd12896e3f5599e7a
 
 dg_sfe_main_output: "DP-1"

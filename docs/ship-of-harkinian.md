@@ -1,15 +1,14 @@
 # Ship of Harkinian
 
-This installs the official HarbourMasters Shipwright Linux release ZIP for
+This installs the official HarbourMasters Shipwright Linux AppImage for
 Ship of Harkinian, rather than building from source or using AUR packages.
 
 ## Pins
 
-- Release: `9.2.3` / `Ackbar Delta 9.2.3`
+- Release: `9.3.3` / `Dewey Delta`
 - Repository: <https://github.com/HarbourMasters/Shipwright.git>
-- Tag commit: `cb71e22a79bc5d1f688fa881795bbd93094895fc`
-- Asset: `SoH-Ackbar-Delta-Linux.zip`
-- Asset SHA256: `f81cde8052142d6abbbaaffa70699d6748e4cde3f158be8f268c3aab338ee315`
+- Asset: `SoH-Dewey-Delta.appimage`
+- Asset SHA256: `31f2acdb490b4655c7de48238bd968ed5c45ec8bb998fce15355b606d37b1eb2`
 - HD pack: `oot-reloaded-v11.0.0-soh-o2r-hd.7z`
 - HD pack SHA256: `a6a551e880739de7f5313888f6cf4eea2eb9d2f04274697fe8ad524ea3c30161`
 
@@ -32,7 +31,7 @@ ansible-playbook site.yml --tags ship_of_harkinian
 The default ROM source is:
 
 ```text
-{{ dg_rom_mid_root }}/n64/Legend of Zelda, The - Ocarina of Time (USA) (Rev B).n64
+{{ dg_rom_mid_root }}/n64/originals/Legend of Zelda, The - Ocarina of Time (USA) (Rev B).n64
 ```
 
 The role accepts standard N64 byte orders, converts the local `.n64` source to a

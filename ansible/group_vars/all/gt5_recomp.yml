@@ -1,0 +1,71 @@
+---
+# Gran Turismo 5 static recompilation (MormonFTP-hub/gt5-recomp, native Linux AVX2 + Vulkan + SDL2).
+dg_gt5_recomp_repo: MormonFTP-hub/gt5-recomp
+dg_gt5_recomp_version: "0.1.268"
+dg_gt5_recomp_archive: "{{ dg_roms_final_root }}/PC/releases/gt5-recomp-v{{ dg_gt5_recomp_version }}.tar.gz"
+dg_gt5_recomp_archive_url: "https://github.com/{{ dg_gt5_recomp_repo }}/archive/refs/tags/v{{ dg_gt5_recomp_version }}.tar.gz"
+dg_gt5_recomp_archive_sha256: "5fe5fd8e9d3cb7d45e0648ae4bcd174261cccd2624693d5e8598f213d9bb33dd"
+dg_gt5_recomp_ps3recomp_commit: "4e8f3ca87a3e1d87bb83b8b7e9348fe2685cd514"
+
+dg_gt5_recomp_root: "{{ dg_box_home }}/tools/gt5-recomp"
+dg_gt5_recomp_src_dir: "{{ dg_gt5_recomp_root }}/gt5-recomp-{{ dg_gt5_recomp_version }}"
+dg_gt5_recomp_current: "{{ dg_gt5_recomp_root }}/current"
+dg_gt5_recomp_gt5_dir: "{{ dg_gt5_recomp_current }}/GT5"
+dg_gt5_recomp_binary: "{{ dg_gt5_recomp_gt5_dir }}/build-linux/gt5"
+dg_gt5_recomp_launcher: "{{ dg_box_home }}/bin/gt5-recomp"
+
+# User-owned retail PS3 disc dump (North America BCUS98114 v02.00) and optional
+# RPCS3 dev_hdd0 seed (update 02.11 + GT5 Master Mod 1.9.2). When the RPCS3
+# hdd0 install exists, it is reflink-copied once into GT5/hdd0/game/BCUS98114
+# (zero extra Btrfs disk space, isolated from RPCS3) alongside its matching
+# BCUS98114-GAME savedata so the garage DB and profile stay in sync.
+dg_gt5_recomp_title_id: BCUS98114
+dg_gt5_recomp_disc_dir: "{{ dg_roms_final_root }}/ps3/Gran Turismo 5 (USA) (EnJaFrEsPt) (v02.00)/PS3_GAME"
+dg_gt5_recomp_hdd0_seed: "{{ dg_rpcs3_dev_hdd0_game }}/{{ dg_gt5_recomp_title_id }}"
+dg_gt5_recomp_savedata_seed_root: "{{ dg_rpcs3_config_dir }}/dev_hdd0/home/00000001/savedata"
+dg_gt5_recomp_master_mod_eboot_sha1: "266ee27115b2aac6318ad0122dae56ede94b797f"
+
+# 4K Vulkan + RTX 5090 ceiling and 8BitDo Ultimate 2 controller defaults.
+# Why PS3_VIDEO_MODE=720 + LD_RES_TARGET=2160 + LD_RES_AA=0 is the optimal 4K
+# config on Linux Vulkan:
+# - GT5's PS3 1080p mode renders 3D races anamorphically at 1280x1080 (2x1 grid),
+#   which disables Vulkan's 4-sample Alpha-to-Coverage on fences/trees.
+# - In 720p mode, GT5 renders square-pixel 16:9 with a 2x2 MSAA grid (2560x1440
+#   daytime, 2560x2880 double-height at night), keeping 4-sample A2C active.
+# - With LD_RES_AA=0 (default), 1x1 HUD/post targets scale by x3.000 to native
+#   3840x2160, and 2x2 3D targets scale by x1.500 to native 3840x2160 (3840x4320
+#   at night — 16.6M texels, well under the 33.2M ENG_RS_MAX_TEXELS cap).
+#   Forcing LD_RES_AA=1 overflows 2560x2880 x 3 (66.4M texels) at night, clamping
+#   colour to non-integer x2.121 (5431x6109) against an x3.000 depth entry and
+#   causing night headlight/streetlamp glare pulsation.
+# - Upstream gates VK_RB_ASYNC, VK_IMAGE_POOL, VK_CONST_DIRECT, and
+#   VK_PIPELINE_PREBUILD behind `#ifdef _WIN32` default-on; exporting `=1` on
+#   Linux eliminates ~10 synchronous GPU readback stalls/frame on Tokyo Night's
+#   63x31..3x1 glare pyramid and ~2,300/s Vulkan image allocations.
+dg_gt5_recomp_main_output: DP-1
+dg_gt5_recomp_fullscreen: true
+dg_gt5_recomp_window_size: 3840x2160
+dg_gt5_recomp_video_mode: 720
+dg_gt5_recomp_res_target: 2160
+dg_gt5_recomp_res_aa: false
+dg_gt5_recomp_disable_temporal_aa: true
+dg_gt5_recomp_shadows: ultra
+dg_gt5_recomp_vk_rb_async: true
+dg_gt5_recomp_vk_image_pool: true
+dg_gt5_recomp_vk_image_pool_mb: 512
+dg_gt5_recomp_vk_const_direct: true
+dg_gt5_recomp_vk_pipeline_prebuild: true
+dg_gt5_recomp_pad_trace: false
+dg_gt5_recomp_extra_spus: 4
+dg_gt5_recomp_pad_triggers: drive
+dg_gt5_recomp_button_symbols: xbox
+dg_gt5_recomp_pad_background: true
+dg_gt5_recomp_skip_intro: true
+
+# Money & economy mod: enables GT5/mods/economy-boost/mod.json (10x event prizes
+# and 90% cheaper dealer cars) and tops up existing GT5.0 saves to 99,999,999 Cr
+# on Master Mod installs (or 20,000,000 Cr on vanilla installs).
+dg_gt5_recomp_money_cheat: true
+dg_gt5_recomp_car_price_scale: "x0.1"
+dg_gt5_recomp_event_prize_scale: "x10"
+dg_gt5_recomp_target_credits: 99999999

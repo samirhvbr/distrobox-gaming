@@ -1,0 +1,11 @@
+[Unit]
+Description=Back up gaming emulator and PC-port saves to the NAS
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Wrapper installed by scripts/install-save-backup-timer.sh
+ExecStart=%h/.local/bin/dg-save-backup
+Nice=10
+IOSchedulingClass=idle

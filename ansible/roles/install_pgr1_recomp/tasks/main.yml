@@ -1,0 +1,313 @@
+---
+# PGR1 v1.4+ ships a self-contained USA package (PGR1.exe + compiler/ with
+# clang, lld-link, xbe_recomp, XDK, and PGR1.lib): on first start PGR1.exe
+# recompiles the owned disc's default.xbe and links PGR1.dll locally (no game
+# code is downloaded). Keeping dg_pgr1_play at Games/pgr1/PGR1/play preserves
+# existing saves (hdd/), achievements.toml, and pgr1.toml in place.
+
+- name: Check whether the game tree is already extracted
+  ansible.builtin.stat:
+    path: "{{ dg_pgr1_assets }}/default.xbe"
+  register: _pgr1_assets
+
+- name: Verify the owned USA Xbox disc image
+  ansible.builtin.stat:
+    path: "{{ dg_pgr1_iso }}"
+    checksum_algorithm: sha256
+    get_checksum: "{{ not _pgr1_assets.stat.exists }}"
+  register: _pgr1_iso
+
+- name: Require the supported USA Xbox disc image
+  ansible.builtin.assert:
+    that:
+      - _pgr1_iso.stat.isreg | default(false)
+      - _pgr1_assets.stat.exists or (_pgr1_iso.stat.checksum | default('') == dg_pgr1_iso_sha256)
+    fail_msg: >-
+      Project Gotham Racing needs the supported USA Xbox disc image at
+      dg_pgr1_iso. Its SHA256 must match dg_pgr1_iso_sha256; see
+      docs/pgr1-recomp.md.
+    quiet: true
+
+- name: Create PGR1 release, install, prefix, and launcher directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ dg_pgr1_launcher_archive | dirname }}"
+    - "{{ dg_pgr1_root }}"
+    - "{{ dg_pgr1_play }}"
+    - "{{ dg_pgr1_dxvk_extract }}"
+    - "{{ dg_pgr1_prefix }}"
+    - "{{ dg_box_home }}/bin"
+
+- name: Remove broken Wine junction 'assets?' and retired v1.3 source toolchain
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ dg_pgr1_play }}/assets?"
+    - "{{ dg_pgr1_root }}/PGR1/tools"
+    - "{{ dg_pgr1_root }}/PGR1/source"
+    - "{{ dg_pgr1_root }}/PGR1/downloads"
+    - "{{ dg_pgr1_root }}/PGR1/toolchain.json"
+
+- name: Ensure Wine and gamescope are installed in the gaming box
+  ansible.builtin.shell: "{{ dg_in_box }} sudo pacman -S --needed --noconfirm wine gamescope"
+  register: _pgr1_packages
+  changed_when: "'installing' in _pgr1_packages.stdout"
+
+- name: Stage the pinned PGR1 launcher and USA package
+  ansible.builtin.get_url:
+    url: "{{ item.url }}"
+    dest: "{{ item.dest }}"
+    checksum: "sha256:{{ item.sha256 }}"
+    mode: "0644"
+  loop:
+    - { label: PGR1Launcher.exe, url: "{{ dg_pgr1_launcher_url }}", dest: "{{ dg_pgr1_launcher_archive }}", sha256: "{{ dg_pgr1_launcher_sha256 }}" }
+    - { label: "{{ dg_pgr1_package_name }}", url: "{{ dg_pgr1_package_url }}", dest: "{{ dg_pgr1_package_archive }}", sha256: "{{ dg_pgr1_package_sha256 }}" }
+  loop_control:
+    label: "{{ item.label }}"
+
+- name: Install the PGR1 build launcher
+  ansible.builtin.copy:
+    src: "{{ dg_pgr1_launcher_archive }}"
+    dest: "{{ dg_pgr1_root }}/PGR1Launcher.exe"
+    remote_src: true
+    mode: "0644"
+
+- name: Check whether the pinned PGR1 package version is unpacked
+  ansible.builtin.stat:
+    path: "{{ dg_pgr1_play }}/.dg-package-{{ dg_pgr1_version }}"
+  register: _pgr1_pkg_marker
+
+- name: Unpack the pinned PGR1 program and compiler package
+  when: not _pgr1_pkg_marker.stat.exists
+  block:
+    - name: Remove old PGR1.dll and prior package markers before version upgrade
+      ansible.builtin.shell: >-
+        rm -f "{{ dg_pgr1_built_dll }}" "{{ dg_pgr1_play }}"/.dg-package-*
+
+    - name: Extract PGR1-USA-package into play directory
+      ansible.builtin.unarchive:
+        src: "{{ dg_pgr1_package_archive }}"
+        dest: "{{ dg_pgr1_play }}"
+        remote_src: true
+
+    - name: Record unpacked PGR1 package version
+      ansible.builtin.file:
+        path: "{{ dg_pgr1_play }}/.dg-package-{{ dg_pgr1_version }}"
+        state: touch
+        mode: "0644"
+
+- name: Extract the owned USA Xbox disc into play/assets
+  ansible.builtin.command:
+    argv:
+      - python3
+      - "{{ dg_project_root }}/scripts/xiso-extract.py"
+      - "{{ dg_pgr1_iso }}"
+      - "{{ dg_pgr1_assets }}"
+    creates: "{{ dg_pgr1_assets }}/default.xbe"
+
+- name: Check the extracted PGR1 default.xbe SHA-1
+  ansible.builtin.stat:
+    path: "{{ dg_pgr1_assets }}/default.xbe"
+    checksum_algorithm: sha1
+  register: _pgr1_xbe
+
+- name: Require the supported USA 1.0 default.xbe
+  ansible.builtin.assert:
+    that: _pgr1_xbe.stat.checksum | default('') == dg_pgr1_default_xbe_sha1
+    fail_msg: >-
+      The extracted default.xbe ({{ _pgr1_xbe.stat.checksum | default('missing') }})
+      does not match USA 1.0 ({{ dg_pgr1_default_xbe_sha1 }}); see docs/pgr1-recomp.md.
+    quiet: true
+
+- name: Initialize the dedicated PGR1 Wine prefix
+  ansible.builtin.shell: >-
+    {{ dg_in_box }} sh -lc 'WINEPREFIX="{{ dg_pgr1_prefix }}" WINEDEBUG=-all
+    env -u PYTHONHOME -u PYTHONPATH wineboot -u'
+  args:
+    creates: "{{ dg_pgr1_prefix }}/system.reg"
+
+- name: Stage native D3D shader compiler DLLs for Wine
+  ansible.builtin.get_url:
+    url: "{{ item.url }}"
+    dest: "{{ dg_roms_final_root }}/PC/releases/PGR1-d3dcompiler_47-{{ item.name }}.dll"
+    checksum: "sha256:{{ item.sha256 }}"
+    mode: "0644"
+  loop: "{{ dg_pgr1_compiler_dlls }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Install native D3D shader compiler DLLs in the PGR1 prefix
+  ansible.builtin.copy:
+    src: "{{ dg_roms_final_root }}/PC/releases/PGR1-d3dcompiler_47-{{ item.name }}.dll"
+    dest: "{{ item.dest }}"
+    remote_src: true
+    mode: "0644"
+  loop: "{{ dg_pgr1_compiler_dlls }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Stage the pinned DXVK release
+  ansible.builtin.get_url:
+    url: "{{ dg_pgr1_dxvk_url }}"
+    dest: "{{ dg_pgr1_dxvk_archive }}"
+    checksum: "sha256:{{ dg_pgr1_dxvk_sha256 }}"
+    mode: "0644"
+
+- name: Extract the pinned DXVK release
+  ansible.builtin.unarchive:
+    src: "{{ dg_pgr1_dxvk_archive }}"
+    dest: "{{ dg_pgr1_dxvk_extract }}"
+    remote_src: true
+    creates: "{{ dg_pgr1_dxvk_extract }}/dxvk-{{ dg_pgr1_dxvk_version }}/x64/d3d11.dll"
+
+- name: Install DXVK DLLs into both Wine architectures
+  ansible.builtin.copy:
+    src: "{{ dg_pgr1_dxvk_extract }}/dxvk-{{ dg_pgr1_dxvk_version }}/{{ item.0 }}/{{ item.1 }}.dll"
+    dest: "{{ dg_pgr1_prefix }}/drive_c/windows/{{ 'system32' if item.0 == 'x64' else 'syswow64' }}/{{ item.1 }}.dll"
+    remote_src: true
+    mode: "0644"
+  loop: "{{ ['x32', 'x64'] | product(dg_pgr1_dxvk_dlls) | list }}"
+  loop_control:
+    label: "{{ item.0 }}/{{ item.1 }}"
+
+- name: Select native shader compiler and SDL-backed Xbox controller mapping
+  ansible.builtin.shell: |
+    {{ dg_in_box }} sh -lc '
+      set -eu
+      export WINEPREFIX="{{ dg_pgr1_prefix }}" WINEDEBUG=-all
+      key="HKCU\\Software\\Wine\\DllOverrides"
+      if ! wine reg query "$key" /v d3dcompiler_47 2>/dev/null | grep -Eiq "REG_SZ[[:space:]]+native[[:space:]]*$"; then
+        wine reg add "$key" /v d3dcompiler_47 /t REG_SZ /d native /f >/dev/null
+        echo changed
+      fi
+      for name in {{ dg_pgr1_dxvk_dlls | join(' ') }}; do
+        if ! wine reg query "$key" /v "$name" 2>/dev/null | grep -Eiq "REG_SZ[[:space:]]+native[[:space:]]*$"; then
+          wine reg add "$key" /v "$name" /t REG_SZ /d native /f >/dev/null
+          echo changed
+        fi
+      done
+      key="HKLM\\System\\CurrentControlSet\\Services\\winebus"
+      for pair in "DisableHidraw:1" "DisableInput:1" "Enable SDL:1" "Map Controllers:1"; do
+        name=${pair%:*}; value=${pair#*:}
+        if ! wine reg query "$key" /v "$name" 2>/dev/null | grep -Eiq "REG_DWORD[[:space:]]+0x$value[[:space:]]*$"; then
+          wine reg add "$key" /v "$name" /t REG_DWORD /d "$value" /f >/dev/null
+          echo changed
+        fi
+      done
+    '
+  register: _pgr1_registry
+  changed_when: "'changed' in _pgr1_registry.stdout"
+
+- name: Seed 4K 120 FPS display and graphics defaults
+  ansible.builtin.template:
+    src: pgr1.toml.j2
+    dest: "{{ dg_pgr1_settings }}"
+    force: false
+    mode: "0644"
+
+- name: Check whether v1.8 120 FPS / widescreen HUD ceiling has been applied
+  ansible.builtin.stat:
+    path: "{{ dg_pgr1_play }}/.dg-ceiling-v1.8"
+  register: _pgr1_ceiling_v18
+
+- name: Upgrade existing v1.3 pgr1.toml to v1.8 4K 120 FPS ceiling once
+  ansible.builtin.lineinfile:
+    path: "{{ dg_pgr1_settings }}"
+    regexp: "{{ item.regexp }}"
+    line: "{{ item.line }}"
+  loop:
+    - { regexp: '^display_mode\s*=', line: 'display_mode = "fullscreen"' }
+    - { regexp: '^frame_rate\s*=', line: 'frame_rate = {{ dg_pgr1_frame_rate }}' }
+    - { regexp: '^fps_cap\s*=', line: 'fps_cap = {{ dg_pgr1_fps_cap }}' }
+    - { regexp: '^hud_width\s*=', line: 'hud_width = 1' }
+    - { regexp: '^alpha_coverage\s*=', line: 'alpha_coverage = true' }
+  when: not _pgr1_ceiling_v18.stat.exists
+
+- name: Record v1.8 ceiling setup
+  ansible.builtin.file:
+    path: "{{ dg_pgr1_play }}/.dg-ceiling-v1.8"
+    state: touch
+    mode: "0644"
+  when: not _pgr1_ceiling_v18.stat.exists
+
+- name: Check whether PGR1.dll has been compiled from the owned disc
+  ansible.builtin.stat:
+    path: "{{ dg_pgr1_built_dll }}"
+  register: _pgr1_dll
+
+- name: Compile PGR1.dll headlessly from the owned disc
+  ansible.builtin.command:
+    chdir: "{{ dg_box_home }}"
+    argv:
+      - distrobox-enter
+      - -T
+      - -n
+      - "{{ dg_box_name }}"
+      - --
+      - sh
+      - -c
+      - |
+        set -eu
+        cd "{{ dg_pgr1_play }}"
+        export WINEPREFIX="{{ dg_pgr1_prefix }}" WINEDEBUG=-all
+        unset PYTHONHOME PYTHONPATH DISPLAY WAYLAND_DISPLAY
+        wine ./PGR1.exe >/dev/null 2>&1 &
+        pid=$!
+        elapsed=0
+        while kill -0 "$pid" 2>/dev/null; do
+          if [ -s "{{ dg_pgr1_built_dll }}" ] && ! pgrep -f 'xbe_recomp\.exe|clang\.exe|lld-link\.exe' >/dev/null 2>&1; then
+            sleep 2
+            break
+          fi
+          if [ "$elapsed" -ge 600 ]; then
+            break
+          fi
+          sleep 1
+          elapsed=$((elapsed + 1))
+        done
+        kill -TERM "$pid" 2>/dev/null || true
+        WINEPREFIX="{{ dg_pgr1_prefix }}" wineserver -k >/dev/null 2>&1 || true
+        wait "$pid" 2>/dev/null || true
+  when: not _pgr1_dll.stat.exists
+
+- name: Verify compiled PGR1.dll exists
+  ansible.builtin.stat:
+    path: "{{ dg_pgr1_built_dll }}"
+  register: _pgr1_dll_after
+  when: not _pgr1_dll.stat.exists
+
+- name: Require completed PGR1.dll compilation
+  ansible.builtin.assert:
+    that: _pgr1_dll_after.stat.isreg | default(false)
+    fail_msg: >-
+      PGR1.dll was not built. Check {{ dg_pgr1_play }}/logs/compile.log or run
+      {{ dg_pgr1_launcher }} --build; see docs/pgr1-recomp.md.
+    quiet: true
+  when: not _pgr1_dll.stat.exists
+
+- name: Install the PGR1 launcher
+  ansible.builtin.template:
+    src: pgr1-recomp.sh.j2
+    dest: "{{ dg_pgr1_launcher }}"
+    mode: "0755"
+
+- name: Render the PGR1 desktop entry
+  ansible.builtin.template:
+    src: pgr1-recomp.desktop.j2
+    dest: "{{ dg_desktop_render_dir }}/pgr1-recomp.desktop"
+    mode: "0644"
+
+- name: Publish the PGR1 desktop entry
+  ansible.builtin.command:
+    cmd: "{{ dg_project_root }}/scripts/install-host-launchers.sh"
+  environment:
+    DG_DESKTOP_RENDER_DIR: "{{ dg_desktop_render_dir }}"
+    DG_HOST_APPLICATIONS_DIR: "{{ dg_host_applications_dir }}"
+  register: _pgr1_host_launchers
+  changed_when: >-
+    'installed ' in _pgr1_host_launchers.stdout or
+    'removed stale ' in _pgr1_host_launchers.stdout

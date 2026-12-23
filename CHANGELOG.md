@@ -12,6 +12,31 @@ concise imperative subjects, no version prefix, no entry here. See
 Bodies are narrative: what changed, why, and what was measured. This file is
 never rewritten.
 
+## 0.4.1 - sync the fork with upstream at be85a3f
+
+Merged upstream `master` at `be85a3f`, 291 commits after `1903bd3`. Only
+`.gitignore` conflicted: upstream added `tmp/` right where our `ROMS/` note
+starts, and both stay.
+
+The Atari and macOS work of 0.1.0 to 0.4.0 is upstream now, so the tree differs
+from it only in the files FORK.md lists.
+
+Upstream turned the Atari systems off by default when it took them. Rendering
+`es_systems.xml` before and after this merge shows it: `atari2600`,
+`atari5200`, `atari7800`, `atari800`, `atarilynx` and `atarist` are gone, and
+`neogeocd` is new. `dg_atari_enabled: true` brings the first five back, and
+`dg_atari_st_enabled: true` the last one.
+
+Three upstream changes reach an existing box on the next full `site.yml` run:
+
+- `migrate_box` replaces the privileged distrobox with a restricted Docker
+  container. The old one stays, stopped, as `gaming-legacy`.
+- `backup_saves` stops the run unless `dg_save_backup_nas_mount` is mounted. It
+  defaults to `/mnt/gigachad`: override it, or pass `--skip-tags backup_saves`.
+- xbased replaces xemu. The xemu saves and settings are kept.
+
+All 224 playbooks pass `--syntax-check`. Nothing was run against a real box.
+
 ## 0.4.0 - the macOS stack plays the 8- and 16-bit libraries
 
 The macOS baseline stopped at four console emulators, so the downloaded Atari,

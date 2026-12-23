@@ -46,6 +46,17 @@ dg_pacman_packages:
   - retroarch
   - python-cryptography
   - steam
+  # Source-build toolchain for native recompilations built on the box
+  # (install_zebes — Metroid Prime Trilogy). clang/cmake/ninja + the Vulkan
+  # headers, shaderc and zstd it links against; wit (Wiimms ISO Tools) converts
+  # the owned Wii disc to a keyless WIA. See docs/zebes.md.
+  - clang
+  - cmake
+  - ninja
+  - vulkan-headers
+  - shaderc
+  - zstd
+  - wit
 
 dg_aur_packages:
   - duckstation-qt-bin
@@ -56,12 +67,14 @@ dg_aur_packages:
   # PKGBUILD had a URL mismatch; upstream has since corrected the build
   # (verified installing 2.7.274 successfully April 2026).
   - pcsx2-latest-bin
-  - rpcs3-bin
+  # rpcs3-bin removed — RPCS3 is now the repo-managed upstream AppImage
+  # (install_rpcs3, group_vars/all/rpcs3.yml). The AUR pkg went stale.
   - eden-bin
   - cemu-bin
   - melonds-bin
   - evsieve
-  - xemu-bin
+  # xemu-bin retired — original Xbox emulation is now xbased (install_xbased,
+  # group_vars/all/xbased.yml; HLE + Vulkan AppImage, no BIOS/qcow2 needed).
   # vita3k-bin: SKIPPED. Its AUR PKGBUILD fails to build (the nightly zip
   # dropped org.vita3k.vita3k.metainfo.xml, so package() errors out) —
   # verified failing on a from-scratch rebuild 2026-08-01. Not our bug.
@@ -71,15 +84,18 @@ dg_aur_packages:
   # - vita3k-bin
   - shadps4-bin
   - flycast-git
-  # Sega Model 3 arcade (roms_rare/model3). Plain `supermodel` is the
-  # maintained snapshot package; supermodel-git is orphaned, and
-  # supermodel-bin is an unrelated AI tool — do not "upgrade" to it.
-  - supermodel
+  # Sega Model 3 arcade: Supermodel is NOT a package here any more. The AUR
+  # `supermodel` snapshot lags upstream, so install_supermodel owns the pinned
+  # release tree (tools/supermodel) and its own runtime deps. Do not add
+  # `supermodel`, `supermodel-git` or `supermodel-bin` (an unrelated AI tool).
   - emulationstation-de
   # ROM / patch tools (moved off the host — no desktop use case there)
   - 3dsconv
   - extract-xiso-bin   # source -bin: the vanilla -source pkg fails to compile on modern gcc
   - flips
+  # VMA (Vulkan Memory Allocator) header for install_zebes' source build. Arch
+  # ships it flat at /usr/include/vk_mem_alloc.h; the role shims a vma/ dir.
+  - vulkan-memory-allocator
 
 dg_xenia_pacman_packages:
   - wine

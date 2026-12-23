@@ -1,0 +1,12 @@
+{% from 'ogm-desktop-entry.j2' import ogm_metadata with context -%}
+[Desktop Entry]
+Name=Fritchii (Switch 2)
+Exec={{ dg_lichii_launcher }}
+Terminal=false
+Type=Application
+Icon=applications-games
+Comment=Fritchii Switch 2 emulator (Lichii fork) with an isolated profile
+Categories=Game;Emulator;
+Keywords=fritchii;lichii;switch;switch2;emulator;
+StartupWMClass=lichii
+{{ ogm_metadata('gaming-lichii') }}

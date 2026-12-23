@@ -3,6 +3,19 @@
 
 dg_box_name: gaming
 dg_image: "archlinux:latest"
+dg_box_username: "{{ lookup('env', 'USER') }}"
+
+# The box is docker-backed. distrobox autodetects a manager, and once podman is
+# also installed on the host (e.g. pulled in as a dependency) its autodetect
+# prefers podman — so every `distrobox`/`distrobox-enter` call without this pin
+# lands on the empty podman and fails with `no such container "gaming"` (GUI
+# launchers, terminal, and ansible alike). create_box writes this value to the
+# host's distrobox.conf so the manager is resolved deterministically. Override
+# to "podman" only on a podman-based host.
+dg_container_manager: docker
+# Host-side distrobox config the create_box role manages (read by every host
+# distrobox invocation regardless of shell or environment).
+dg_distrobox_conf: "{{ ansible_facts.env.HOME }}/.config/distrobox/distrobox.conf"
 
 # NAS requires UID/GID 1026 for file access.
 dg_host_uid: 1026
@@ -12,6 +25,7 @@ dg_data_root: /mnt/data
 dg_box_root: "{{ dg_data_root }}/distrobox/gaming"
 dg_box_home: "{{ dg_box_root }}"
 dg_steam_root: "{{ dg_data_root }}/steam"
+dg_steam_iscsi_root: /mnt/steam-iscsi
 
 # Root for user-owned ROMs, BIOS, extracted installers, and large assets.
 # Override this first when porting the playbooks to another machine.
@@ -44,37 +58,32 @@ dg_shadps4_patch_xml: "{{ dg_box_home }}/.local/share/shadPS4/patches/{{ dg_shad
 
 dg_dolphin_config_dir: "{{ dg_box_home }}/.config/dolphin-emu"
 
-dg_xemu_config_dir: "{{ dg_box_home }}/.config/xemu"
-dg_xemu_data_dir: "{{ dg_box_home }}/.local/share/xemu"
-# Internal-resolution upscale factor (xemu's "Int. Resolution Scale").
-# A pre-launch wrapper re-enforces this in xemu.toml before every run
-# because xemu doesn't reliably persist user changes to surface_scale
-# on shutdown — the toml ends up back at 1 even after picking 3x via
-# View → Int. Resolution Scale. 4 = 1920p internal from Xbox 480p
-# native (480 × 4 = 1920), sharper than 3x on a 4K panel with
-# acceptable load on the RTX 5090. Range 1-16; bump down to 2 or 3
-# if you see frametime drops, up to 6 for screenshot-grade sharpness.
-dg_xemu_surface_scale: 4
-# xemu writes its toml + eeprom + shaders to <data_dir>/xemu/. The
-# <config_dir>/xemu.toml is ignored by upstream xemu — only the data-dir
-# copy is read at startup and rewritten on shutdown.
-dg_xemu_runtime_dir: "{{ dg_xemu_data_dir }}/xemu"
-dg_xemu_config: "{{ dg_xemu_runtime_dir }}/xemu.toml"
-dg_xemu_eeprom: "{{ dg_xemu_runtime_dir }}/eeprom.bin"
-dg_xemu_bootrom_source: "{{ dg_bios_root }}/mcpx_1.0.bin"
-dg_xemu_flashrom_source: "{{ dg_bios_root }}/Complex_4627.bin"
-dg_xemu_hdd_source: "{{ dg_bios_root }}/xbox_hdd.qcow2"
-dg_xemu_bootrom: "{{ dg_xemu_config_dir }}/mcpx_1.0.bin"
-dg_xemu_flashrom: "{{ dg_xemu_config_dir }}/Complex_4627.bin"
-dg_xemu_hdd: "{{ dg_xemu_data_dir }}/xbox_hdd.qcow2"
-
 dg_desktop_render_dir: "{{ dg_project_root }}/config/desktop/rendered"
 dg_host_applications_dir: "{{ ansible_facts.env.HOME }}/.local/share/applications"
 
 dg_project_root: "{{ playbook_dir | dirname }}"
 
+# Optional GitHub API auth headers (uses GITHUB_TOKEN or GH_TOKEN when exported
+# so self-updating roles avoid GitHub's 60/hr unauthenticated IP rate limit).
+dg_github_token: "{{ lookup('env', 'GITHUB_TOKEN') | default(lookup('env', 'GH_TOKEN'), true) }}"
+dg_github_api_headers: >-
+  {{
+    {'Accept': 'application/vnd.github+json'}
+    | combine({'Authorization': 'Bearer ' ~ dg_github_token} if (dg_github_token | length > 0) else {})
+  }}
+
 # Helper for running commands inside the distrobox.
 dg_in_box: "distrobox-enter -n {{ dg_box_name }} --"
+# Opt-in FUSE in the box: AppImages can then mount instead of extracting, at
+# the cost of CAP_SYS_ADMIN (see scripts/migrate-gaming-box.sh). Off means
+# every in-box AppImage launcher must set APPIMAGE_EXTRACT_AND_RUN=1.
+dg_box_fuse: false
+# Re-run the container rebuild (with the current device/capability set) even
+# when the box is already restricted — used after changing the options above.
+dg_box_recreate: false
+# IANA timezone linked at /etc/localtime inside the gaming box (empty = match
+# the host's /etc/localtime -> /usr/share/zoneinfo/<Zone> target automatically).
+dg_box_timezone: ""
 
 # Backup location for backup/restore playbooks.
 dg_backup_dir: "{{ dg_box_home }}/backups"
@@ -96,6 +105,18 @@ dg_eden_nand_registered: "{{ dg_eden_data_dir }}/nand/user/Contents/registered"
 
 # ES-DE
 dg_esde_media_dir: "{{ dg_box_home }}/ES-DE/downloaded_media"
+dg_esde_settings_file: "{{ dg_box_home }}/ES-DE/settings/es_settings.xml"
+# Fast startup: load the collection only from the cached gamelist.xml files
+# instead of rescanning every ROM directory on each launch (ES-DE's
+# ParseGamelistOnly). Near-instant startup on a large NAS library, BUT newly
+# added ROMs do not appear until the gamelists are regenerated — which hides
+# freshly-dropped games, so it is OFF by default (ES-DE auto-scans every
+# launch). Opt in with `true` and use `esde-rescan` to pick up new ROMs; see
+# docs/esde-fast-startup.md.
+dg_esde_parse_gamelist_only: false
+# Keep ES-DE's hidden-file scanning off (upstream default) so dotfiles and
+# NAS metadata dotfolders are skipped during directory walks.
+dg_esde_show_hidden_files: false
 
 # RetroArch
 dg_retroarch_dir: "{{ dg_box_home }}/.config/retroarch"
@@ -104,7 +125,7 @@ dg_retroarch_config: "{{ dg_retroarch_dir }}/retroarch.cfg"
 dg_retroarch_buildbot: https://buildbot.libretro.com
 # RetroArch's system dir is where every libretro core looks for BIOS /
 # firmware. link_storage symlinks these out of dg_bios_root; a missing
-# source warns and is skipped, exactly like the xemu BIOS links.
+# source warns and is skipped.
 #
 # Who needs what:
 #   5200.ROM      atari800 core in 5200 mode (Atari 5200)
@@ -123,6 +144,11 @@ dg_retroarch_buildbot: https://buildbot.libretro.com
 # dump and the core boots fine without it. The list is the extension
 # point for any future core: add the filename, drop the file in
 # dg_bios_root, done.
+# Atari retro systems (2600/5200/7800/Lynx/800) are OFF by default so the
+# maintainer's ES-DE stays Atari-free; set true (e.g. in host_vars) to add them.
+# Atari ST has its own flag, dg_atari_st_enabled (group_vars/all/atari_st.yml).
+dg_atari_enabled: false
+
 dg_retroarch_system_dir: "{{ dg_retroarch_dir }}/system"
 dg_retroarch_system_bios:
   - 5200.ROM
@@ -176,6 +202,18 @@ dg_retroarch_core_options:
     settings:
       - { key: parallel-n64-gfxplugin, value: '"parallel"' }
       - { key: parallel-n64-rspplugin, value: '"parallel"' }
+  # Metropolis Street Racer (Dreamcast): disable Flycast's generic PVR
+  # widescreen geometry hack (which exposes solid blue PVR background bands and
+  # side frustum-clipping glitches) and enable the built-in MK-51012 /
+  # MK-5102250 16:9 anamorphic widescreen memory cheat instead.
+  - path: "{{ dg_retroarch_dir }}/config/Flycast/Metropolis Street Racer.opt"
+    settings:
+      - { key: reicast_widescreen_hack, value: '"disabled"' }
+      - { key: reicast_widescreen_cheats, value: '"enabled"' }
+  - path: "{{ dg_retroarch_dir }}/config/Flycast/MSR - Metropolis Street Racer (USA) (Rev A).opt"
+    settings:
+      - { key: reicast_widescreen_hack, value: '"disabled"' }
+      - { key: reicast_widescreen_cheats, value: '"enabled"' }
 dg_retroarch_cores:
   - melonds
   - bsnes
@@ -190,7 +228,8 @@ dg_retroarch_cores:
   - fmsx
   - o2em
   - opera
-  - mednafen_saturn
+  # mednafen_saturn retired — Sega Saturn emulation is now standalone Ymir
+  # (install_ymir, group_vars/all/ymir.yml; AVX2 + Vulkan).
   - mednafen_wswan
   - mednafen_vb
   - mednafen_supergrafx
